@@ -20,6 +20,13 @@ from typing import Optional, Callable, Dict, Any
 logger: logging.Logger = logging.getLogger(__name__)
 
 MODELS_INFO = {
+    "Qwen-3.5-27B": {
+        "name": "Alibaba Qwen-3.5-27B (Máxima Inteligência & Raciocínio - Q4_K_M)",
+        "filename": "Qwen3.5-27B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
+        "size_str": "~16.7 GB",
+        "ram_str": "~6GB VRAM + ~12GB RAM (Offload)"
+    },
     "Qwen-3.5-9B": {
         "name": "Alibaba Qwen-3.5-9B (Raciocínio Avançado & Multilíngue - Q4_K_M)",
         "filename": "Qwen3.5-9B-Q4_K_M.gguf",
@@ -364,10 +371,10 @@ class LocalServerManager:
                     "-m", model_path,
                     "--port", str(self.port),
                     "-ngl", "99",
-                    "-c", "4096",
+                    "-c", "8192",
                     "-t", threads_cnt,
-                    "-b", "256",
-                    "-ub", "256",
+                    "-b", "512",
+                    "-ub", "512",
                     "--host", "127.0.0.1"
                 ]
             else:
@@ -380,7 +387,7 @@ class LocalServerManager:
                         "--model", model_path,
                         "--port", str(self.port),
                         "-n_gpu_layers", "99",
-                        "-c", "4096",
+                        "-c", "8192",
                         "-n_threads", threads_cnt,
                         "--host", "127.0.0.1"
                     ]
@@ -409,8 +416,8 @@ class LocalServerManager:
                     "Dica: Baixe o executável 'llama-server.exe' para a pasta 'bin/'."
                 )
 
-            # Aguarda até 10 segundos pelo sinal de pronto
-            for _ in range(20):
+            # Aguarda até 45 segundos pelo sinal de pronto (modelos grandes com offload como 27B demoram alguns segundos para carregar na VRAM+RAM)
+            for _ in range(90):
                 time.sleep(0.5)
                 if self.is_server_ready():
                     return True
@@ -423,7 +430,7 @@ class LocalServerManager:
                             "que requer a compilação do fork exclusivo PrismML da llama.cpp.\n\n"
                             "💡 RECOMENDAÇÃO DE 1 CLIQUE:\n"
                             "Para rodar 100% imediato no servidor padrão sem compilar nada, selecione e baixe "
-                            "o modelo 'Llama-3.2-3B' (~2.0 GB - Meta) no botão '📥 Baixar Recursos de IA'."
+                            "o modelo 'Llama-3.2-3B' (~2.0 GB - Meta) ou 'Qwen-3.5-9B' no botão '📥 Baixar Recursos de IA'."
                         )
                     raise RuntimeError(f"O servidor local encerrou com erro: {err_msg}")
 
