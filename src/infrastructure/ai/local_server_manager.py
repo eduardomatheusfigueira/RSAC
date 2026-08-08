@@ -20,6 +20,20 @@ from typing import Optional, Callable, Dict, Any
 logger: logging.Logger = logging.getLogger(__name__)
 
 MODELS_INFO = {
+    "Qwen-3.5-9B": {
+        "name": "Alibaba Qwen-3.5-9B (Raciocínio Avançado & Multilíngue - Q4_K_M)",
+        "filename": "Qwen3.5-9B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+        "size_str": "~5.7 GB",
+        "ram_str": "~6.5 GB RAM"
+    },
+    "Qwen-3.5-4B": {
+        "name": "Alibaba Qwen-3.5-4B (Equilíbrio & Velocidade - Q4_K_M)",
+        "filename": "Qwen3.5-4B-Q4_K_M.gguf",
+        "url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+        "size_str": "~2.7 GB",
+        "ram_str": "~3.5 GB RAM"
+    },
     "Llama-3.2-3B": {
         "name": "Meta Llama-3.2-3B-Instruct (Recomendado - 100% Compatível)",
         "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",

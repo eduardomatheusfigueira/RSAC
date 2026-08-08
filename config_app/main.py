@@ -2207,7 +2207,7 @@ class SystematicReviewApp(tk.Tk):
         cb_local_model = ttk.Combobox(
             local_card,
             textvariable=self.local_ai_model,
-            values=["Llama-3.2-3B", "Qwen-2.5-3B", "DeepSeek-R1-1.5B", "Phi-3.5-Mini", "Ternary-Bonsai-8B", "Ternary-Bonsai-4B", "custom"],
+            values=["Qwen-3.5-9B", "Qwen-3.5-4B", "Llama-3.2-3B", "Qwen-2.5-3B", "DeepSeek-R1-1.5B", "Phi-3.5-Mini", "Ternary-Bonsai-8B", "Ternary-Bonsai-4B", "custom"],
             state="normal",
             width=28
         )
@@ -5125,9 +5125,9 @@ class SystematicReviewApp(tk.Tk):
     def show_bonsai_download_modal(self, download_server_first=False):
         """Opens a modern modal dialog to download Bonsai 1-bit models and/or llama-server with live progress."""
         modal = tk.Toplevel(self)
-        modal.title("Download de Recursos de IA Local (Bonsai / llama-server)")
-        modal.geometry("580x560")
-        modal.minsize(560, 500)
+        modal.title("Download de Recursos de IA Local (Bonsai / Qwen / llama-server)")
+        modal.geometry("600x640")
+        modal.minsize(580, 560)
         modal.resizable(True, True)
         modal.transient(self)
         modal.grab_set()
@@ -5174,7 +5174,7 @@ class SystematicReviewApp(tk.Tk):
         sel_frame = ttk.LabelFrame(main_f, text="O que você deseja baixar?", padding=10)
         sel_frame.pack(fill="x", pady=(0, 10))
 
-        initial_choice = "server" if download_server_first else "Llama-3.2-3B"
+        initial_choice = "server" if download_server_first else "Qwen-3.5-9B"
         var_dl_item = tk.StringVar(value=initial_choice)
 
         ttk.Radiobutton(
@@ -5186,7 +5186,21 @@ class SystematicReviewApp(tk.Tk):
 
         ttk.Radiobutton(
             sel_frame,
-            text="🦙 Meta Llama-3.2-3B (~2.0 GB - Recomendado / 100% Compatível)",
+            text="✨ Alibaba Qwen-3.5-9B (~5.7 GB - Raciocínio de Ponta / Q4_K_M)",
+            variable=var_dl_item,
+            value="Qwen-3.5-9B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="⚡ Alibaba Qwen-3.5-4B (~2.7 GB - Ultrarrápido / Q4_K_M)",
+            variable=var_dl_item,
+            value="Qwen-3.5-4B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="🦙 Meta Llama-3.2-3B (~2.0 GB - Leve / 100% Compatível)",
             variable=var_dl_item,
             value="Llama-3.2-3B"
         ).pack(anchor="w", pady=2)
