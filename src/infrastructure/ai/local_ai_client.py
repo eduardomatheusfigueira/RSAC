@@ -102,20 +102,37 @@ class LocalAIClient:
     ) -> Dict[str, Any]:
         """
         Analisa um artigo para a Triagem 1 contra os critérios e objetivos do protocolo.
+        Garante que modelos menores avaliem múltiplos critérios de inclusão e exclusão individualmente.
         """
+        inc_crits_list = protocol.inclusion_criteria or ["Aderência temática direta aos objetivos da pesquisa"]
+        exc_crits_list = protocol.exclusion_criteria or ["Fuga ao tema ou metodologia insuficiente"]
+
+        inc_example = {c: True for c in inc_crits_list}
+        exc_example = {c: False for c in exc_crits_list}
+
         system_instruction = (
-            "Você é um assistente acadêmico sênior especializado em Revisões Sistemáticas da Literatura. "
-            "Sua tarefa é analisar o artigo fornecido e emitir um parecer estritamente ancorado nos fatos informados. "
+            "Você é um assistente acadêmico sênior e metodologista rigoroso especializado em Revisões Sistemáticas da Literatura. "
+            "Sua tarefa é analisar o artigo fornecido contra CADA UM dos critérios de inclusão e exclusão informados. "
             "Responda EXCLUSIVAMENTE em formato JSON com as chaves: 'decisao' ('Incluído', 'Excluído' ou 'Pendente'), "
-            "'criterios_inclusao' (dicionario de booleano), 'criterios_exclusao' (dicionario de booleano) e 'justificativa'."
+            "'criterios_inclusao' (dicionário onde CADA critério de inclusão recebe true se atendido ou false se não atendido), "
+            "'criterios_exclusao' (dicionário onde CADA critério de exclusão recebe true se incorrido ou false se não incorrido) e 'justificativa'.\n\n"
+            "REGRAS LÓGICAS ESTRITAS:\n"
+            "1. Avalie CADA critério de inclusão e exclusão individualmente. NUNCA resuma ou omita critérios.\n"
+            "2. 'Incluído': Se e somente se TODOS os critérios de inclusão forem true E TODOS os critérios de exclusão forem false.\n"
+            "3. 'Excluído': Se QUALQUER critério de inclusão for false OU se QUALQUER critério de exclusão for true.\n"
+            "4. 'Pendente': Se o resumo for ausente, omisso ou insuficiente para avaliar com certeza."
         )
 
         prompt = f"""
         PROTOCOLO DE REVISÃO:
         Título: {protocol.title}
         Objetivo: {protocol.objective}
-        Critérios de Inclusão: {protocol.inclusion_criteria}
-        Critérios de Exclusão: {protocol.exclusion_criteria}
+
+        CRITÉRIOS DE INCLUSÃO (Avalie cada um individualmente como true ou false):
+        {json.dumps(inc_crits_list, ensure_ascii=False, indent=2)}
+
+        CRITÉRIOS DE EXCLUSÃO (Avalie cada um individualmente como true ou false):
+        {json.dumps(exc_crits_list, ensure_ascii=False, indent=2)}
 
         DADOS DO ARTIGO:
         Título: {paper.title}
@@ -124,7 +141,13 @@ class LocalAIClient:
         Ano: {paper.year}
         Fonte: {paper.source}
 
-        Analise cuidadosamente e responda apenas o JSON:
+        ESTRUTURA JSON OBRIGATÓRIA (Preencha todos os critérios individualmente no dicionário):
+        {{
+          "decisao": "Incluído",
+          "criterios_inclusao": {json.dumps(inc_example, ensure_ascii=False)},
+          "criterios_exclusao": {json.dumps(exc_example, ensure_ascii=False)},
+          "justificativa": "Justificativa técnica baseada nas evidências do título e resumo..."
+        }}
         """
 
         return self.generate_json(prompt, system_instruction)

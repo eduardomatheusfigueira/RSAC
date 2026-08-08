@@ -124,20 +124,45 @@ SYSTEM_PROMPT_RESEARCH_PARTNER = """Você é um pesquisador sênior e metodologi
 
 Sua função é atuar como um Parceiro de Pesquisa IA experiente, objetivo, direto, adequado e completo.
 
-Ao receber uma descrição de pesquisa, objetivo ou tema do usuário e o tipo de protocolo selecionado, você deve analisar minuciosamente o contexto científico e gerar uma proposta completa, precisa e de alto nível acadêmico para preenchimento de TODOS os campos do protocolo informado, além de sugerir questões/campos de extração de dados essenciais para o estudo.
+Ao receber uma descrição de pesquisa, objetivo ou tema do usuário e o tipo de protocolo selecionado, você deve analisar minuciosamente o contexto científico e preencher com máximo rigor metodológico TODOS os campos do formulário do protocolo.
 
-Diretrizes de resposta:
-1. Responda ESTRITAMENTE em formato JSON válido, sem texto explicativo ou markdown fora do JSON.
-2. Seja objetivo, direto e completo, utilizando linguagem acadêmica precisa.
-3. Preencha todos os campos do formulário do protocolo selecionado de acordo com as chaves solicitadas.
-4. Para o campo 'busca' (Estratégia de Busca Booleana):
-   a. Estruture a busca em no máximo 2 a 3 eixos conceituais (ex: Eixo Metodologia/Intervenção AND Eixo Objeto/Tema).
-   b. Dentro de cada eixo, agrupe sinônimos e variações com o operador 'OR' entre parênteses, combinando termos em Português e Inglês (ex: '("avaliação de impacto" OR "inferência causal" OR "causalidade" OR "impact evaluation") AND ("desenvolvimento regional" OR "planejamento regional" OR "regional development")').
-   c. Evite o uso de mais de 3 operadores 'AND' simultâneos ou aspas rígidas em termos metodológicos raros, para prevenir a sobrespecificidade e a recuperação zerada de artigos.
-   d. Forneça APENAS as strings booleanas puras. NÃO inclua rótulos ou prefixos como 'SciELO/BDTD:', 'PubMed:', '[SciELO]:', 'Busca:' etc.
-5. Defina critérios de inclusão e exclusão claros, operacionais e objetivos.
-6. Defina 'campos_extracao' (questões de extração de dados) relevantes, abrangentes e específicos para responder aos objetivos da revisão (itens separados por \\n).
-"""
+DIRETRIZES ESTRITAS DE PREENCHIMENTO DE CADA CAMPO:
+
+1. 'titulo': Título acadêmico rigoroso, preciso e informativo, explicitando o tema, a população/objeto e a metodologia de revisão.
+2. 'objetivo': Objetivo geral formulado com clareza, utilizando verbos de ação acadêmicos no infinitivo (ex: "Sintetizar as evidências empíricas sobre...").
+3. 'busca' (Estratégia Booleana Pura):
+   a. Estruture em 2 a 3 eixos conceituais combinados com o operador 'AND' (ex: Eixo Intervenção/Método AND Eixo Contexto/População).
+   b. Dentro de cada eixo, agrupe sinônimos e variações com o operador 'OR' entre parênteses, combinando termos em Português e Inglês (ex: '("avaliação de impacto" OR "inferência causal" OR "impact evaluation") AND ("desenvolvimento regional" OR "regional development")').
+   c. Forneça APENAS a string booleana pura. NUNCA inclua rótulos ou prefixos como 'SciELO:', 'PubMed:', '[SciELO]:' etc.
+4. 'criterios_inclusao' (CRITÉRIOS DE INCLUSÃO - MÚLTIPLOS E OBRIGATÓRIOS):
+   - NUNCA GERE APENAS UM CRITÉRIO. É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 4 A 6 CRITÉRIOS DE INCLUSÃO distintos, detalhados e operacionais (um por linha, separados por '\\n').
+   - Os critérios devem cobrir obrigatoriamente dimensões distintas:
+     * Critério 1 (Escopo e População): Estudos que abordem diretamente a temática central e a população/objeto delimitado.
+     * Critério 2 (Desenho Metodológico): Tipos de estudos aceitos (ex: pesquisas empíricas com dados primários ou secundários, quase-experimentos, ensaios controlados, estudos de caso estruturados).
+     * Critério 3 (Intervenção / Fenômeno): Trabalhos que avaliem as políticas, técnicas, ferramentas ou fenômenos específicos de interesse.
+     * Critério 4 (Tipo de Publicação): Artigos científicos completos revisados por pares (peer-reviewed), teses ou dissertações com texto integral.
+     * Critério 5 (Disponibilidade e Idioma): Publicações com texto integral acessível publicamente ou via bases nos idiomas elegíveis (português, inglês ou espanhol).
+     * Critério 6 (Aderência aos Objetivos): Estudos que apresentem dados ou desfechos suficientes para responder às questões de pesquisa da revisão.
+5. 'criterios_exclusao' (CRITÉRIOS DE EXCLUSÃO - MÚLTIPLOS E OBRIGATÓRIOS):
+   - NUNCA GERE APENAS UM CRITÉRIO. É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 4 A 6 CRITÉRIOS DE EXCLUSÃO distintos, detalhados e objetivos (um por linha, separados por '\\n').
+   - Os critérios devem cobrir obrigatoriamente motivos de descarte claros:
+     * Critério 1 (Fuga ao Tema): Estudos meramente conceituais, opinativos, ensaios teóricos ou sem relação direta com a questão central.
+     * Critério 2 (Tipologia Documental Não Elegível): Resumos de anais de eventos sem texto completo, cartas ao editor, editoriais, prefácios, resenhas de livros ou notas técnicas informais.
+     * Critério 3 (Metodologia Inadequada ou Ausente): Trabalhos sem descrição clara da metodologia, do procedimento de coleta de dados ou da estratégia analítica.
+     * Critério 4 (Duplicatas ou Versões Prévias): Trabalhos duplicados entre bases, preprints superseded por artigos finais já incluídos ou relatórios redundantes.
+     * Critério 5 (Indisponibilidade de Texto Integral): Estudos cujo texto completo não possa ser recuperado após buscas sistemáticas.
+6. 'campos_extracao' (QUESTÕES DE EXTRAÇÃO DE DADOS - MÚLTIPLAS E OBRIGATÓRIAS):
+   - É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 5 A 8 PERGUNTAS ANALÍTICAS específicas (uma por linha, separadas por '\\n') para orientar a leitura integral dos PDFs:
+     * Pergunta 1: Qual é o objetivo específico e a hipótese/pergunta de pesquisa do estudo?
+     * Pergunta 2: Qual foi o desenho metodológico, abordagem e técnica de análise de dados empregada?
+     * Pergunta 3: Qual é a caracterização detalhada da amostra, população ou corpus de dados analisado?
+     * Pergunta 4: Quais foram as variáveis principais (intervenção, tratamento, controle, desfechos/outcomes) mensuradas?
+     * Pergunta 5: Quais foram os principais achados empíricos, métricas de efeito e conclusões quantitativas/qualitativas?
+     * Pergunta 6: Quais limitações metodológicas e ameaças à validade foram reportadas pelos autores?
+7. Campos de Frameworks Específicos (PICO / PECO / SPICE / Kitchenham / Methodi Ordinatio):
+   - Preencha cada dimensão estrutural (População, Intervenção, Comparação, Desfecho, Contexto, Questões Primárias e Secundárias) com profundidade e rigor científico.
+
+Responda ESTRITAMENTE em formato JSON válido contendo as chaves solicitadas."""
 
 
 class SystematicReviewApp(tk.Tk):
@@ -1641,26 +1666,60 @@ class SystematicReviewApp(tk.Tk):
 
         def worker():
             try:
-                # Build list of fields to request from Gemini
+                # Build semantically rich schema example for Gemini / Local AI
                 fields_example = {}
                 for k in keys_list:
                     if k == "databases":
                         fields_example[k] = {"SciELO": True, "BDTD": True, "OpenAlex": True, "PubMed": True, "Scopus": True}
-                    elif k in ["busca", "criterios_inclusao", "criterios_exclusao", "campos_extracao", "wohlin_seed"]:
-                        fields_example[k] = "Item 1\nItem 2\nItem 3"
+                    elif k == "criterios_inclusao":
+                        fields_example[k] = (
+                            "Estudos com foco direto na temática e população delimitada no objetivo da pesquisa\n"
+                            "Estudos empíricos com metodologia quantitativa, qualitativa ou mista explícita\n"
+                            "Estudos que avaliem as intervenções, impactos, ferramentas ou fenômenos de interesse\n"
+                            "Artigos científicos completos revisados por pares (peer-reviewed), teses e dissertações\n"
+                            "Publicações com texto integral disponível nos idiomas elegíveis (português, inglês ou espanhol)"
+                        )
+                    elif k == "criterios_exclusao":
+                        fields_example[k] = (
+                            "Trabalhos puramente conceituais, ensaios de opinião ou fora do escopo empírico/temático\n"
+                            "Resumos simples de anais, cartas ao editor, editoriais, prefácios e notas técnicas\n"
+                            "Estudos sem descrição clara da metodologia, dos procedimentos de coleta ou da análise\n"
+                            "Estudos duplicados entre bases ou relatórios prévios superseded por artigos finais já incluídos\n"
+                            "Estudos cujo texto completo não possa ser recuperado após buscas exaustivas"
+                        )
+                    elif k == "campos_extracao":
+                        fields_example[k] = (
+                            "Qual é o objetivo principal e a hipótese/pergunta de pesquisa do estudo?\n"
+                            "Qual foi o desenho metodológico, abordagem e técnica analítica empregada?\n"
+                            "Qual é a caracterização detalhada da amostra, população ou base de dados analisada?\n"
+                            "Quais foram as variáveis independentes, de tratamento, de controle e de desfecho mensuradas?\n"
+                            "Quais foram os principais achados empíricos, métricas de efeito e conclusões reportadas?\n"
+                            "Quais limitações metodológicas e ameaças à validade foram apontadas pelos autores?"
+                        )
+                    elif k in ["busca", "wohlin_seed"]:
+                        fields_example[k] = '("termo principal 1" OR "sinônimo 1" OR "termo em inglês 1") AND ("termo principal 2" OR "sinônimo 2" OR "termo em inglês 2")'
                     elif k in ["limite_ano_inicio", "limite_ano_fim", "ano_busca"]:
                         fields_example[k] = "2018"
+                    elif k == "titulo":
+                        fields_example[k] = "Título Acadêmico Completo e Específico da Revisão Sistemática"
+                    elif k == "objetivo":
+                        fields_example[k] = "Sintetizar criticamente as evidências da literatura científica sobre..."
+                    elif k == "idioma":
+                        fields_example[k] = "Português, Inglês, Espanhol"
                     else:
-                        fields_example[k] = "Texto de sugestão aqui"
+                        fields_example[k] = "Conteúdo acadêmico detalhado e rigoroso preenchido especificamente para este campo."
 
                 prompt = (
-                    f"Pesquisa: \"{user_prompt}\"\n"
-                    f"Protocolo: \"{proto_type}\"\n\n"
-                    f"Gere um JSON estrito preenchendo as seguintes chaves com conteúdo conciso e rigoroso:\n"
-                    f"{json.dumps(fields_example, ensure_ascii=False)}\n\n"
-                    f"Regras:\n"
-                    f"- 'busca': string booleana pura (ex: '(\"termo 1\" OR \"termo 2\") AND (\"termo 3\" OR \"termo 4\")') sem nomes de bases.\n"
-                    f"- 'criterios_inclusao', 'criterios_exclusao', 'campos_extracao': itens separados por '\\n'."
+                    f"TEMA / DESCRIÇÃO DA PESQUISA DO USUÁRIO:\n\"{user_prompt}\"\n\n"
+                    f"TIPO DE PROTOCOLO METODOLÓGICO SELECIONADO:\n\"{proto_type}\"\n\n"
+                    f"INSTRUÇÕES OBRIGATÓRIAS DE PREENCHIMENTO:\n"
+                    f"1. Preencha TODOS os campos do protocolo em um único objeto JSON válido.\n"
+                    f"2. CRITÉRIOS DE INCLUSÃO ('criterios_inclusao'): É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 4 A 6 CRITÉRIOS DE INCLUSÃO distintos, detalhados e independentes (separados por '\\n'), abrangendo escopo/população, desenho do estudo, intervenção/fenômeno, texto integral e idiomas.\n"
+                    f"3. CRITÉRIOS DE EXCLUSÃO ('criterios_exclusao'): É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 4 A 6 CRITÉRIOS DE EXCLUSÃO claros e objetivos (separados por '\\n'), abrangendo fuga ao tema, publicações não elegíveis (editoriais/cartas/resumos), metodologia ausente e duplicatas.\n"
+                    f"4. QUESTÕES DE EXTRAÇÃO ('campos_extracao'): É ESTRITAMENTE OBRIGATÓRIO gerar no MÍNIMO 5 A 8 PERGUNTAS ANALÍTICAS essenciais (separadas por '\\n') para guiar a extração de dados dos artigos.\n"
+                    f"5. BUSCA ('busca'): Forneça apenas a expressão booleana pura entre parênteses com OR e AND, sem prefixos ou rótulos de bases.\n\n"
+                    f"ESTRUTURA JSON EXATA ESPERADA (Preencha todos os campos com alto nível acadêmico):\n"
+                    f"{json.dumps(fields_example, ensure_ascii=False, indent=2)}"
                 )
 
                 raw_text = self.call_gemini_api(prompt, system_instruction=SYSTEM_PROMPT_RESEARCH_PARTNER)
