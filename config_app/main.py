@@ -54,6 +54,12 @@ ensure_workspace_in_sys_path()
 # Clean Architecture infrastructure utilities
 from src.infrastructure.utils.lru_cache import LRUCache
 from src.infrastructure.ai.response_parser import JSONResponseParser
+from src.infrastructure.ai.local_server_manager import (
+    LocalServerManager,
+    LocalModelDownloader,
+    LocalServerDownloader,
+    MODELS_INFO,
+)
 
 # Import harvesters natively so PyInstaller bundles them and execution works inside single process
 try:
@@ -204,13 +210,20 @@ class SystematicReviewApp(tk.Tk):
         self.protocol_widgets = {}
         self.protocol_db_vars = {}
 
-        # Initialize Gemini AI Config
+        # Initialize AI Config (Google Gemini and Local Bonsai / OpenAI-Compatible)
         self.var_ai_enabled = tk.BooleanVar(value=True)  # Global toggle for AI features
+        self.ai_provider = tk.StringVar(value="gemini")  # "gemini" or "local"
+        self.local_ai_url = tk.StringVar(value="http://localhost:8080/v1")
+        self.local_ai_model = tk.StringVar(value="Ternary-Bonsai-8B")
         self.gemini_api_keys = []  # List of API keys for rotation
         self.gemini_current_key_index = 0  # Current key index for rotation
         self.gemini_exhausted_keys = set()  # Keys that hit quota limits this session
         self.gemini_model = tk.StringVar(value="gemini-2.5-flash")
+        self.local_server_mgr = LocalServerManager(port=8080)
         self.load_gemini_config()
+
+        # Handle clean exit and server shutdown
+        self.protocol("WM_DELETE_WINDOW", self.on_app_closing)
 
         # Unified JSON file tracking
         self.unified_file_path = None
@@ -1641,22 +1654,20 @@ class SystematicReviewApp(tk.Tk):
                         fields_example[k] = "Texto de sugestão aqui"
 
                 prompt = (
-                    f"O usuário deseja realizar a seguinte pesquisa:\n"
-                    f"\"{user_prompt}\"\n\n"
-                    f"O protocolo de pesquisa selecionado é: \"{proto_type}\".\n\n"
-                    f"Por favor, preencha a estrutura JSON abaixo com sugestões completas, objetivas, diretas e rigorosas para este protocolo de pesquisa.\n"
-                    f"A estrutura JSON deve conter exatamente as seguintes chaves:\n"
-                    f"{json.dumps(fields_example, ensure_ascii=False, indent=2)}\n\n"
-                    f"Nota para 'criterios_inclusao', 'criterios_exclusao', 'campos_extracao' e 'busca': forneça itens separados por quebra de linha (\\n).\n"
-                    f"Nota para 'busca': forneça APENAS a string booleana pura (ex: '(\"termo 1\" OR \"termo 2\") AND (\"termo 3\" OR \"termo 4\")'). NÃO inclua nomes de bases nem prefixos como 'SciELO/BDTD:', 'PubMed:', '[SciELO]:' etc.\n"
-                    f"Nota para 'campos_extracao': sugira questões/campos específicos de extração de dados fundamentais para responder às perguntas de pesquisa deste estudo."
+                    f"Pesquisa: \"{user_prompt}\"\n"
+                    f"Protocolo: \"{proto_type}\"\n\n"
+                    f"Gere um JSON estrito preenchendo as seguintes chaves com conteúdo conciso e rigoroso:\n"
+                    f"{json.dumps(fields_example, ensure_ascii=False)}\n\n"
+                    f"Regras:\n"
+                    f"- 'busca': string booleana pura (ex: '(\"termo 1\" OR \"termo 2\") AND (\"termo 3\" OR \"termo 4\")') sem nomes de bases.\n"
+                    f"- 'criterios_inclusao', 'criterios_exclusao', 'campos_extracao': itens separados por '\\n'."
                 )
 
                 raw_text = self.call_gemini_api(prompt, system_instruction=SYSTEM_PROMPT_RESEARCH_PARTNER)
                 if not raw_text:
-                    raise RuntimeError("Resposta vazia retornada pela API do Gemini.")
+                    raise RuntimeError("Resposta vazia retornada pela IA.")
 
-                res_json = json.loads(raw_text)
+                res_json = JSONResponseParser.parse(raw_text)
 
                 def update_gui():
                     # Update protocol widgets with AI suggestions
@@ -2076,7 +2087,7 @@ class SystematicReviewApp(tk.Tk):
         
         chk_ai = ttk.Checkbutton(
             toggle_frame,
-            text="Ativar Recursos de Inteligência Artificial (Google Gemini)",
+            text="Ativar Recursos de Inteligência Artificial",
             variable=self.var_ai_enabled,
             command=self.on_ai_toggle_changed
         )
@@ -2092,14 +2103,44 @@ class SystematicReviewApp(tk.Tk):
         
         desc_lbl = ttk.Label(
             toggle_frame,
-            text="Quando desativado, todos os botões e painéis de I.A. são ocultados do aplicativo, permitindo um fluxo de trabalho 100% manual e limpo.",
+            text="Permite escolher entre a API do Google Gemini (em nuvem, com rotação de chaves) ou os modelos Ternary Bonsai 1-bit da PrismML (em execução 100% local, offline e gratuita).",
             style="Subtitle.TLabel",
             wraplength=700
         )
         desc_lbl.grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        # 2. AI Provider Selector Card
+        provider_frame = ttk.LabelFrame(inner, text="Provedor de Inteligência Artificial", padding=12)
+        provider_frame.pack(fill="x", pady=(0, 15))
+        provider_frame.columnconfigure(0, weight=1)
+        provider_frame.columnconfigure(1, weight=1)
+
+        rb_gemini = ttk.Radiobutton(
+            provider_frame,
+            text="🌐 Google Gemini (Nuvem / Multi-Key com Rotação)",
+            variable=self.ai_provider,
+            value="gemini",
+            command=self._on_ai_provider_changed
+        )
+        rb_gemini.grid(row=0, column=0, sticky="w", padx=10, pady=5)
+
+        rb_local = ttk.Radiobutton(
+            provider_frame,
+            text="💻 Local Bonsai 1-bit / OpenAI-Compatible (Offline / 100% Gratuito)",
+            variable=self.ai_provider,
+            value="local",
+            command=self._on_ai_provider_changed
+        )
+        rb_local.grid(row=0, column=1, sticky="w", padx=10, pady=5)
+
+        # 3. Container for Provider Specific Settings
+        self.provider_settings_container = ttk.Frame(inner)
+        self.provider_settings_container.pack(fill="x", pady=(0, 15))
+
+        # 3A. Google Gemini Config Card
+        self.frame_gemini_config = ttk.Frame(self.provider_settings_container)
         
-        # 2. Multi API Key Management Card
-        keys_frame = ttk.LabelFrame(inner, text="Chaves de API do Google Gemini (Multi-Key com Rotação de Cota)", padding=15)
+        keys_frame = ttk.LabelFrame(self.frame_gemini_config, text="Chaves de API do Google Gemini (Multi-Key com Rotação de Cota)", padding=15)
         keys_frame.pack(fill="x", pady=(0, 15))
         keys_frame.columnconfigure(1, weight=1)
         
@@ -2117,7 +2158,6 @@ class SystematicReviewApp(tk.Tk):
         self.lbl_gemini_key_status.grid(row=1, column=0, sticky="w")
         self._update_gemini_key_status_label()
         
-        # Add key row
         add_key_frame = ttk.Frame(keys_container)
         add_key_frame.grid(row=2, column=0, sticky="ew", pady=(5, 0))
         add_key_frame.columnconfigure(0, weight=1)
@@ -2132,9 +2172,8 @@ class SystematicReviewApp(tk.Tk):
         ttk.Button(btn_keys_frame, text="+ Adicionar Chave", style="Secondary.TButton", command=self._add_gemini_key).pack(side="left", padx=2)
         ttk.Button(btn_keys_frame, text="- Remover Chave", style="Secondary.TButton", command=self._remove_gemini_key).pack(side="left", padx=2)
         
-        # 3. Model selector Card
-        model_frame = ttk.LabelFrame(inner, text="Modelo do Gemini AI", padding=15)
-        model_frame.pack(fill="x", pady=(0, 15))
+        model_frame = ttk.LabelFrame(self.frame_gemini_config, text="Modelo do Gemini AI", padding=15)
+        model_frame.pack(fill="x")
         model_frame.columnconfigure(1, weight=1)
         
         ttk.Label(model_frame, text="Modelo Ativo:", style="Bold.TLabel").grid(row=0, column=0, sticky="w", pady=5)
@@ -2152,7 +2191,110 @@ class SystematicReviewApp(tk.Tk):
             text="Recomendado: 'gemini-2.5-flash' ou 'gemini-3.6-flash' para triagem rápida e respostas estruturadas.",
             style="Subtitle.TLabel"
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        # 3B. Local Bonsai 1-bit / OpenAI-Compatible Config Card
+        self.frame_local_config = ttk.Frame(self.provider_settings_container)
         
+        local_card = ttk.LabelFrame(self.frame_local_config, text="Configuração do Servidor Local Bonsai (1-bit / 1.58-bit)", padding=15)
+        local_card.pack(fill="x", pady=(0, 12))
+        local_card.columnconfigure(1, weight=1)
+
+        ttk.Label(local_card, text="URL do Endpoint:", style="Bold.TLabel").grid(row=0, column=0, sticky="w", pady=5)
+        ent_local_url = ttk.Entry(local_card, textvariable=self.local_ai_url, width=35)
+        ent_local_url.grid(row=0, column=1, sticky="ew", padx=10, pady=5)
+
+        ttk.Label(local_card, text="Modelo Selecionado:", style="Bold.TLabel").grid(row=1, column=0, sticky="w", pady=5)
+        cb_local_model = ttk.Combobox(
+            local_card,
+            textvariable=self.local_ai_model,
+            values=["Llama-3.2-3B", "Qwen-2.5-3B", "DeepSeek-R1-1.5B", "Phi-3.5-Mini", "Ternary-Bonsai-8B", "Ternary-Bonsai-4B", "custom"],
+            state="normal",
+            width=28
+        )
+        cb_local_model.grid(row=1, column=1, sticky="w", padx=10, pady=5)
+
+        # Built-in Server Control & Status Panel
+        server_ctrl = ttk.LabelFrame(self.frame_local_config, text="Gerenciador do Servidor Local (1-Click)", padding=12)
+        server_ctrl.pack(fill="x", pady=(0, 12))
+
+        status_row = ttk.Frame(server_ctrl)
+        status_row.pack(fill="x", pady=(0, 8))
+
+        ttk.Label(status_row, text="Status do Servidor:", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
+        self.lbl_local_server_status = ttk.Label(
+            status_row,
+            text="🔴 Servidor Local Parado",
+            font=("Segoe UI", 9, "bold"),
+            foreground="#cc0000"
+        )
+        self.lbl_local_server_status.pack(side="left")
+
+        btn_server_row = ttk.Frame(server_ctrl)
+        btn_server_row.pack(fill="x")
+
+        self.btn_start_server = ttk.Button(
+            btn_server_row,
+            text="▶ Iniciar Servidor Local",
+            style="Primary.TButton",
+            command=self.start_local_bonsai_server
+        )
+        self.btn_start_server.pack(side="left", padx=(0, 6))
+
+        self.btn_stop_server = ttk.Button(
+            btn_server_row,
+            text="⏹ Parar Servidor",
+            style="Secondary.TButton",
+            command=self.stop_local_bonsai_server,
+            state="disabled"
+        )
+        self.btn_stop_server.pack(side="left", padx=(0, 6))
+
+        ttk.Button(
+            btn_server_row,
+            text="📥 Baixar Modelo Bonsai (Gráfico)",
+            style="Secondary.TButton",
+            command=self.show_bonsai_download_modal
+        ).pack(side="left", padx=(0, 6))
+
+        ttk.Button(
+            btn_server_row,
+            text="🔄 Atualizar Status",
+            style="Secondary.TButton",
+            command=self.refresh_local_server_status
+        ).pack(side="left")
+
+        # Informational box about Bonsai 1-bit models
+        info_bonsai = ttk.LabelFrame(self.frame_local_config, text="ℹ️ Sobre os Modelos Ternary Bonsai (PrismML)", padding=12)
+        info_bonsai.pack(fill="x")
+
+        ttk.Label(
+            info_bonsai,
+            text="• Bonsai 4B: Consumo de ~1.0 GB a 1.4 GB de RAM/VRAM (Ultrarrápido em qualquer computador).\n"
+                 "• Bonsai 8B: Consumo de ~2.0 GB a 2.5 GB de RAM/VRAM (Excelente precisão metodológica).\n"
+                 "• Execução 100% Gratuita e Offline: Sem limites de cota ou bloqueios de API.",
+            font=("Segoe UI", 9),
+            foreground="#333333"
+        ).pack(anchor="w", pady=(0, 8))
+
+        btn_box = ttk.Frame(info_bonsai)
+        btn_box.pack(anchor="w")
+        ttk.Button(
+            btn_box,
+            text="🌐 Hugging Face (Bonsai 8B)",
+            style="Secondary.TButton",
+            command=lambda: webbrowser.open("https://huggingface.co/prism-ml/Ternary-Bonsai-8B-gguf")
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_box,
+            text="🌐 Hugging Face (Bonsai 4B)",
+            style="Secondary.TButton",
+            command=lambda: webbrowser.open("https://huggingface.co/prism-ml/Ternary-Bonsai-4B-gguf")
+        ).pack(side="left")
+
+        # Initial view based on selected provider
+        self._on_ai_provider_changed()
+        self.after(500, self.refresh_local_server_status)
+
         # 4. Action and Diagnostics Card
         actions_frame = ttk.LabelFrame(inner, text="Diagnóstico e Ações", padding=15)
         actions_frame.pack(fill="x")
@@ -2160,7 +2302,7 @@ class SystematicReviewApp(tk.Tk):
         btn_save_gemini = ttk.Button(actions_frame, text="Salvar Configurações de IA", style="Primary.TButton", command=self.save_gemini_config)
         btn_save_gemini.pack(side="left", padx=(0, 10))
         
-        btn_test_gemini = ttk.Button(actions_frame, text="Testar Conexão API", style="Secondary.TButton", command=self.test_gemini_connection)
+        btn_test_gemini = ttk.Button(actions_frame, text="Testar Conexão com IA", style="Secondary.TButton", command=self.test_gemini_connection)
         btn_test_gemini.pack(side="left")
 
     def setup_tab_bdtd(self):
@@ -4813,7 +4955,13 @@ class SystematicReviewApp(tk.Tk):
                     # Load AI activation toggle state (defaults to True)
                     if "ai_enabled" in data:
                         self.var_ai_enabled.set(bool(data["ai_enabled"]))
-                    # Support new multi-key format
+                    if "ai_provider" in data and data["ai_provider"]:
+                        self.ai_provider.set(str(data["ai_provider"]))
+                    if "local_ai_url" in data and data["local_ai_url"]:
+                        self.local_ai_url.set(str(data["local_ai_url"]))
+                    if "local_ai_model" in data and data["local_ai_model"]:
+                        self.local_ai_model.set(str(data["local_ai_model"]))
+                    # Support multi-key format for Gemini
                     if "api_keys" in data and isinstance(data["api_keys"], list):
                         self.gemini_api_keys = [k for k in data["api_keys"] if k and k.strip()]
                     elif "api_key" in data and data["api_key"]:
@@ -4828,18 +4976,334 @@ class SystematicReviewApp(tk.Tk):
         path = self.get_gemini_config_path()
         data = {
             "ai_enabled": bool(self.var_ai_enabled.get()),
+            "ai_provider": self.ai_provider.get().strip() or "gemini",
+            "local_ai_url": self.local_ai_url.get().strip() or "http://localhost:8080/v1",
+            "local_ai_model": self.local_ai_model.get().strip() or "Ternary-Bonsai-8B",
             "api_keys": self.gemini_api_keys.copy(),
-            "model": self.gemini_model.get().strip() or "gemini-3.5-flash"
+            "model": self.gemini_model.get().strip() or "gemini-2.5-flash"
         }
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
             if show_msg:
                 status_txt = "Ativados" if self.var_ai_enabled.get() else "Desativados (Modo Manual)"
-                messagebox.showinfo("Sucesso", f"Configurações do Gemini AI salvas com sucesso!\nRecursos de I.A.: {status_txt}\n{len(self.gemini_api_keys)} chave(s) de API configurada(s).")
+                provider_desc = "Local Bonsai 1-bit / OpenAI-Compatible" if self.ai_provider.get() == "local" else f"Google Gemini ({len(self.gemini_api_keys)} chaves)"
         except Exception as e:
             if show_msg:
-                messagebox.showerror("Erro", f"Erro ao salvar configurações do Gemini: {e}")
+                messagebox.showerror("Erro", f"Erro ao salvar configurações de IA: {e}")
+
+    def _on_ai_provider_changed(self):
+        """Switches the UI cards between Google Gemini and Local Bonsai based on selected radiobutton."""
+        provider = self.ai_provider.get()
+        if hasattr(self, 'frame_gemini_config') and hasattr(self, 'frame_local_config'):
+            if provider == "local":
+                self.frame_gemini_config.pack_forget()
+                self.frame_local_config.pack(fill="x")
+            else:
+                self.frame_local_config.pack_forget()
+                self.frame_gemini_config.pack(fill="x")
+        self.save_gemini_config(show_msg=False)
+
+    def on_app_closing(self):
+        """Cleanly shuts down any running background local AI server on application exit."""
+        try:
+            if hasattr(self, 'local_server_mgr'):
+                self.local_server_mgr.stop_server()
+        except Exception:
+            pass
+        self.destroy()
+
+    def refresh_local_server_status(self):
+        """Updates the local server status label and button states based on real-time port/HTTP check."""
+        if not hasattr(self, 'lbl_local_server_status'):
+            return
+
+        def check_status():
+            ready = self.local_server_mgr.is_server_ready()
+            def update_ui():
+                if ready:
+                    self.lbl_local_server_status.configure(
+                        text="🟢 Servidor Local Online (Porta 8080)",
+                        foreground="#1e7e34"
+                    )
+                    if hasattr(self, 'btn_start_server'):
+                        self.btn_start_server.configure(state="disabled")
+                    if hasattr(self, 'btn_stop_server'):
+                        self.btn_stop_server.configure(state="normal")
+                else:
+                    self.lbl_local_server_status.configure(
+                        text="🔴 Servidor Local Parado",
+                        foreground="#cc0000"
+                    )
+                    if hasattr(self, 'btn_start_server'):
+                        self.btn_start_server.configure(state="normal")
+                    if hasattr(self, 'btn_stop_server'):
+                        self.btn_stop_server.configure(state="disabled")
+            self.after(0, update_ui)
+
+        threading.Thread(target=check_status, daemon=True).start()
+
+    def start_local_bonsai_server(self):
+        """Starts the local AI server in a background thread and updates the UI."""
+        model_name = self.local_ai_model.get().strip() or "Ternary-Bonsai-8B"
+        
+        # 1. Check if the binary llama-server.exe is installed
+        if not LocalServerDownloader.is_binary_installed():
+            if messagebox.askyesno(
+                "Servidor Local Ausente",
+                "O executável 'llama-server.exe' ainda não está instalado na pasta 'bin/'.\n\n"
+                "Deseja baixar automaticamente o executável do servidor para Windows agora com 1 clique?"
+            ):
+                self.show_bonsai_download_modal(download_server_first=True)
+            return
+
+        # 2. Check if the model is downloaded
+        if not LocalModelDownloader.is_model_downloaded(model_name):
+            alt_key = "Ternary-Bonsai-4B" if "8B" in model_name else "Ternary-Bonsai-8B"
+            if not LocalModelDownloader.is_model_downloaded(alt_key):
+                if messagebox.askyesno(
+                    "Modelo Ausente",
+                    f"O modelo '{model_name}' ainda não foi baixado na pasta 'models/'.\n\n"
+                    "Deseja abrir a janela de download automático do modelo agora?"
+                ):
+                    self.show_bonsai_download_modal()
+                return
+
+        self.lbl_local_server_status.configure(
+            text="⏳ Iniciando Servidor Local...",
+            foreground="#b86200"
+        )
+        self.btn_start_server.configure(state="disabled")
+        self.status_var.set(f"Iniciando servidor local com o modelo {model_name}...")
+
+        def start_worker():
+            try:
+                self.local_server_mgr.start_server(model_name)
+                def on_ok():
+                    # Atualiza o badge de status imediatamente (antes do messagebox que bloqueia o event loop)
+                    if hasattr(self, 'lbl_local_server_status'):
+                        self.lbl_local_server_status.configure(
+                            text="🟢 Servidor Local Online (Porta 8080)",
+                            foreground="#1e7e34"
+                        )
+                    if hasattr(self, 'btn_start_server'):
+                        self.btn_start_server.configure(state="disabled")
+                    if hasattr(self, 'btn_stop_server'):
+                        self.btn_stop_server.configure(state="normal")
+                    self.status_var.set(f"Servidor local ativo com sucesso ({model_name})!")
+                    messagebox.showinfo(
+                        "Servidor Local Ativo",
+                        f"O servidor local de IA ({model_name}) foi iniciado com sucesso na porta 8080!\n\n"
+                        "Você já pode usar todas as funções de IA (Triagem, Extração e Protocolo) de forma 100% gratuita e offline."
+                    )
+                self.after(0, on_ok)
+            except Exception as e:
+                def on_err(msg=str(e)):
+                    # Atualiza o badge de status imediatamente
+                    if hasattr(self, 'lbl_local_server_status'):
+                        self.lbl_local_server_status.configure(
+                            text="🔴 Servidor Local Parado",
+                            foreground="#cc0000"
+                        )
+                    if hasattr(self, 'btn_start_server'):
+                        self.btn_start_server.configure(state="normal")
+                    if hasattr(self, 'btn_stop_server'):
+                        self.btn_stop_server.configure(state="disabled")
+                    self.status_var.set("Falha ao iniciar servidor local.")
+                    messagebox.showerror("Erro ao Iniciar Servidor", f"Não foi possível iniciar o servidor local:\n\n{msg}")
+                self.after(0, on_err)
+
+        threading.Thread(target=start_worker, daemon=True).start()
+
+    def stop_local_bonsai_server(self):
+        """Stops the local AI server process."""
+        self.local_server_mgr.stop_server()
+        self.refresh_local_server_status()
+        self.status_var.set("Servidor local encerrado.")
+        messagebox.showinfo("Servidor Encerrado", "O servidor local de IA foi encerrado com sucesso.")
+
+    def show_bonsai_download_modal(self, download_server_first=False):
+        """Opens a modern modal dialog to download Bonsai 1-bit models and/or llama-server with live progress."""
+        modal = tk.Toplevel(self)
+        modal.title("Download de Recursos de IA Local (Bonsai / llama-server)")
+        modal.geometry("580x560")
+        modal.minsize(560, 500)
+        modal.resizable(True, True)
+        modal.transient(self)
+        modal.grab_set()
+
+        # Center modal
+        modal.update_idletasks()
+        w, h = modal.winfo_width(), modal.winfo_height()
+        x = (modal.winfo_screenwidth() // 2) - (w // 2)
+        y = (modal.winfo_screenheight() // 2) - (h // 2)
+        modal.geometry(f"{w}x{h}+{x}+{y}")
+
+        main_f = ttk.Frame(modal, padding=15)
+        main_f.pack(fill="both", expand=True)
+
+        # Action buttons packed FIRST at the bottom to guarantee visibility
+        btn_bar = ttk.Frame(main_f)
+        btn_bar.pack(side="bottom", fill="x", pady=(10, 0))
+
+        cancel_flag = [False]
+
+        def on_cancel():
+            cancel_flag[0] = True
+            modal.destroy()
+
+        modal.protocol("WM_DELETE_WINDOW", on_cancel)
+
+        btn_cancel = ttk.Button(btn_bar, text="Fechar", style="Secondary.TButton", command=on_cancel)
+        btn_cancel.pack(side="right", padx=(6, 0))
+
+        # Top header
+        ttk.Label(
+            main_f,
+            text="Gerenciador de Download - IA Local",
+            style="Title.TLabel"
+        ).pack(anchor="w", pady=(0, 2))
+
+        ttk.Label(
+            main_f,
+            text="Baixe os arquivos com 1 clique para rodar 100% gratuito e offline.",
+            style="Subtitle.TLabel"
+        ).pack(anchor="w", pady=(0, 10))
+
+        # Selection frame
+        sel_frame = ttk.LabelFrame(main_f, text="O que você deseja baixar?", padding=10)
+        sel_frame.pack(fill="x", pady=(0, 10))
+
+        initial_choice = "server" if download_server_first else "Llama-3.2-3B"
+        var_dl_item = tk.StringVar(value=initial_choice)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="⚙️ Servidor Local 'llama-server.exe' (Windows x64 ~40 MB)",
+            variable=var_dl_item,
+            value="server"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="🦙 Meta Llama-3.2-3B (~2.0 GB - Recomendado / 100% Compatível)",
+            variable=var_dl_item,
+            value="Llama-3.2-3B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="🐳 Alibaba Qwen-2.5-3B (~2.0 GB - Raciocínio & Português)",
+            variable=var_dl_item,
+            value="Qwen-2.5-3B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="🧠 DeepSeek-R1-Distill-1.5B (~1.1 GB - Raciocínio Lógico)",
+            variable=var_dl_item,
+            value="DeepSeek-R1-1.5B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="💎 Microsoft Phi-3.5-mini (~2.2 GB - Alta Precisão)",
+            variable=var_dl_item,
+            value="Phi-3.5-Mini"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="🧠 Ternary-Bonsai-8B (~2.2 GB - PrismML 1-bit)",
+            variable=var_dl_item,
+            value="Ternary-Bonsai-8B"
+        ).pack(anchor="w", pady=2)
+
+        ttk.Radiobutton(
+            sel_frame,
+            text="⚡ Ternary-Bonsai-4B (~1.2 GB - PrismML 1-bit)",
+            variable=var_dl_item,
+            value="Ternary-Bonsai-4B"
+        ).pack(anchor="w", pady=2)
+
+        # Progress bar frame
+        prog_frame = ttk.LabelFrame(main_f, text="Progresso do Download", padding=10)
+        prog_frame.pack(fill="x", pady=(0, 10))
+
+        progress_bar = ttk.Progressbar(prog_frame, orient="horizontal", mode="determinate", length=480)
+        progress_bar.pack(fill="x", pady=(0, 4))
+
+        lbl_percent = ttk.Label(prog_frame, text="0.0%", font=("Segoe UI", 9, "bold"), foreground="#1f497d")
+        lbl_percent.pack(anchor="w")
+
+        lbl_details = ttk.Label(prog_frame, text="Selecione a opção e clique em Iniciar Download.", font=("Segoe UI", 8), foreground="#555555")
+        lbl_details.pack(anchor="w")
+
+        def start_download_thread():
+            selected = var_dl_item.get()
+            btn_start.configure(state="disabled")
+            btn_cancel.configure(text="Cancelar")
+
+            def progress_callback(pct, transferred_str, speed_str):
+                def update_gui():
+                    progress_bar["value"] = pct
+                    lbl_percent.configure(text=f"{pct:.1f}%")
+                    lbl_details.configure(text=f"Baixados: {transferred_str} • Velocidade: {speed_str}")
+                modal.after(0, update_gui)
+
+            def worker():
+                try:
+                    if selected == "server":
+                        lbl_details.configure(text="Baixando executável llama-server.exe para a pasta bin/...")
+                        ok = LocalServerDownloader.download_and_extract_server(
+                            progress_callback=progress_callback,
+                            cancel_check=lambda: cancel_flag[0]
+                        )
+                        if ok and not cancel_flag[0]:
+                            def on_server_ok():
+                                messagebox.showinfo(
+                                    "Servidor Instalado",
+                                    "O executável 'llama-server.exe' foi instalado com sucesso na pasta 'bin/'!\n\n"
+                                    "Agora certifique-se de ter o modelo Bonsai baixado para iniciar o servidor."
+                                )
+                                var_dl_item.set("Ternary-Bonsai-8B")
+                                btn_start.configure(state="normal")
+                                progress_bar["value"] = 0
+                                lbl_percent.configure(text="0.0%")
+                                lbl_details.configure(text="Pronto para baixar o modelo.")
+                            modal.after(0, on_server_ok)
+                    else:
+                        ok = LocalModelDownloader.download_model(
+                            selected,
+                            progress_callback=progress_callback,
+                            cancel_check=lambda: cancel_flag[0]
+                        )
+                        if ok and not cancel_flag[0]:
+                            def on_model_ok():
+                                self.local_ai_model.set(selected)
+                                self.save_gemini_config(show_msg=False)
+                                messagebox.showinfo(
+                                    "Download Concluído",
+                                    f"O modelo '{selected}' foi baixado com sucesso!\n\n"
+                                    "Ele já foi configurado como o modelo ativo."
+                                )
+                                modal.destroy()
+                                if messagebox.askyesno("Iniciar Servidor", "Deseja iniciar o servidor local de IA agora?"):
+                                    self.start_local_bonsai_server()
+                            modal.after(0, on_model_ok)
+                except InterruptedError:
+                    pass
+                except Exception as ex:
+                    def on_fail(err_msg=str(ex)):
+                        btn_start.configure(state="normal")
+                        lbl_details.configure(text=f"Erro: {err_msg}")
+                        messagebox.showerror("Erro no Download", f"Falha no download:\n\n{err_msg}")
+                    modal.after(0, on_fail)
+
+            threading.Thread(target=worker, daemon=True).start()
+
+        btn_start = ttk.Button(btn_bar, text="▶ Iniciar Download", style="Primary.TButton", command=start_download_thread)
+        btn_start.pack(side="right")
 
     def on_ai_toggle_changed(self):
         """Called when the user flips the AI active/inactive toggle."""
@@ -4908,10 +5372,14 @@ class SystematicReviewApp(tk.Tk):
             else:
                 self.btn_gemini_t2.grid_remove()
 
-    # --- Multi API Key helpers ---
+    # --- Multi API Key & Local AI helpers ---
 
     def _has_gemini_keys(self):
-        """Returns True if at least one API key is configured."""
+        """Returns True if the active AI provider is ready and configured."""
+        if not self.var_ai_enabled.get():
+            return False
+        if self.ai_provider.get() == "local":
+            return bool(self.local_ai_url.get().strip())
         return bool(self.gemini_api_keys)
 
     def _mask_api_key(self, key):
@@ -4927,7 +5395,6 @@ class SystematicReviewApp(tk.Tk):
             raise ValueError("Nenhuma chave de API do Gemini configurada. Adicione pelo menos uma na aba 'Configuração Geral'.")
 
         n = len(self.gemini_api_keys)
-        # Try each key once, starting from current index
         for attempt in range(n):
             idx = (self.gemini_current_key_index + attempt) % n
             key = self.gemini_api_keys[idx]
@@ -4935,7 +5402,6 @@ class SystematicReviewApp(tk.Tk):
                 self.gemini_current_key_index = idx
                 return key
 
-        # All keys exhausted — reset and use the first one (might work after cooldown)
         logging.warning("Todas as chaves de API foram marcadas como exauridas. Resetando marcações.")
         self.gemini_exhausted_keys.clear()
         self.gemini_current_key_index = 0
@@ -4950,7 +5416,6 @@ class SystematicReviewApp(tk.Tk):
         available = [k for k in self.gemini_api_keys if k not in self.gemini_exhausted_keys]
 
         if available:
-            # Advance index to the next non-exhausted key
             for attempt in range(n):
                 idx = (self.gemini_current_key_index + 1 + attempt) % n
                 if self.gemini_api_keys[idx] not in self.gemini_exhausted_keys:
@@ -5016,7 +5481,6 @@ class SystematicReviewApp(tk.Tk):
         if idx < len(self.gemini_api_keys):
             removed = self.gemini_api_keys.pop(idx)
             self.gemini_exhausted_keys.discard(removed)
-            # Adjust current index if needed
             if self.gemini_current_key_index >= len(self.gemini_api_keys):
                 self.gemini_current_key_index = 0
             self._refresh_gemini_keys_listbox()
@@ -5025,6 +5489,42 @@ class SystematicReviewApp(tk.Tk):
             self.status_var.set(f"Chave de API removida ({self._mask_api_key(removed)}). Total: {len(self.gemini_api_keys)}")
 
     def test_gemini_connection(self):
+        """Tests connection with the currently active AI provider (Gemini or Local Bonsai)."""
+        provider = self.ai_provider.get()
+
+        if provider == "local":
+            url = self.local_ai_url.get().strip()
+            if not url:
+                messagebox.showwarning("Aviso", "Configure a URL do servidor local antes de testar.")
+                return
+            self.status_var.set("Testando conexão com servidor local Bonsai / OpenAI...")
+
+            def local_worker():
+                try:
+                    res = self.call_gemini_api('Responda em formato JSON exclusivamente: {"status": "ok", "mensagem": "Conexao local bem sucedida"}')
+                    def ok():
+                        self.save_gemini_config(show_msg=False)
+                        self.status_var.set("Conexão com servidor local estabelecida com sucesso!")
+                        messagebox.showinfo(
+                            "Sucesso no Teste Local",
+                            f"Conexão com o servidor local ({self.local_ai_model.get()}) realizada com sucesso!\n"
+                            f"Endpoint: {url}\n\n"
+                            f"Resposta recebida:\n{str(res)[:200]}"
+                        )
+                    self.after(0, ok)
+                except Exception as e:
+                    def err(msg=str(e)):
+                        self.status_var.set("Falha na conexão com o servidor local.")
+                        messagebox.showerror(
+                            "Erro de Conexão Local",
+                            f"Não foi possível conectar ao servidor de IA local em '{url}':\n\n{msg}\n\n"
+                            f"Dica: Certifique-se de que o servidor local (llama-server / Bonsai) está rodando na porta 8080."
+                        )
+                    self.after(0, err)
+
+            threading.Thread(target=local_worker, daemon=True).start()
+            return
+
         if not self._has_gemini_keys():
             messagebox.showwarning("Aviso", "Adicione pelo menos uma chave de API do Gemini antes de testar.")
             return
@@ -5032,7 +5532,7 @@ class SystematicReviewApp(tk.Tk):
         self.status_var.set("Testando conexão com a API do Gemini...")
         def worker():
             try:
-                res = self.call_gemini_api("Responda em formato JSON exclusivamente: {\"status\": \"ok\", \"mensagem\": \"Conexão bem sucedida\"}")
+                res = self.call_gemini_api('Responda em formato JSON exclusivamente: {"status": "ok", "mensagem": "Conexão bem sucedida"}')
                 def ok():
                     self.save_gemini_config(show_msg=False)
                     if res:
@@ -5052,15 +5552,94 @@ class SystematicReviewApp(tk.Tk):
         threading.Thread(target=worker, daemon=True).start()
 
     def call_gemini_api(self, prompt_text, system_instruction=None):
-        """Calls Gemini API with automatic key rotation on quota exhaustion."""
+        """Unified AI API call method supporting both Google Gemini and Local Bonsai / OpenAI-Compatible servers."""
         if not self._has_gemini_keys():
+            if self.ai_provider.get() == "local":
+                raise ValueError("Servidor local não configurado. Defina a URL do endpoint na aba 'Configuração Geral'.")
             raise ValueError("Nenhuma chave de API do Gemini configurada. Adicione pelo menos uma na aba 'Configuração Geral'.")
-
-        user_model = self.gemini_model.get().strip() or "gemini-2.5-flash"
 
         prompt_text = sanitize_text(prompt_text)
         if system_instruction:
             system_instruction = sanitize_text(system_instruction)
+
+        # -------------------------------------------------------------
+        # Modo 1: Provedor Local (Bonsai 1-bit / OpenAI-Compatible HTTP)
+        # -------------------------------------------------------------
+        if self.ai_provider.get() == "local":
+            base_url = self.local_ai_url.get().strip().rstrip("/") or "http://localhost:8080/v1"
+            model_name = self.local_ai_model.get().strip() or "Ternary-Bonsai-8B"
+            endpoint = f"{base_url}/chat/completions"
+            headers = {"Content-Type": "application/json"}
+
+            # Auto-start: Se estiver rodando em localhost:8080 e o servidor não estiver respondendo, tenta iniciar
+            if "127.0.0.1" in base_url or "localhost" in base_url:
+                if not self.local_server_mgr.is_server_ready():
+                    try:
+                        self.local_server_mgr.start_server(model_name)
+                        self.refresh_local_server_status()
+                    except Exception as e_start:
+                        logging.warning(f"Tentativa de auto-start do servidor local falhou: {e_start}")
+
+            messages = []
+            if system_instruction:
+                messages.append({"role": "system", "content": system_instruction})
+            messages.append({"role": "user", "content": prompt_text})
+
+            payload = {
+                "model": model_name,
+                "messages": messages,
+                "temperature": 0.1,
+                "max_tokens": 4096,
+                "response_format": {"type": "json_object"}
+            }
+
+            try:
+                resp = requests.post(endpoint, json=payload, headers=headers, timeout=300)
+            except requests.exceptions.ConnectionError as ce:
+                # Tenta auto-start novamente se o servidor ainda não estava de pé
+                if ("127.0.0.1" in base_url or "localhost" in base_url) and not self.local_server_mgr.is_server_ready():
+                    try:
+                        self.local_server_mgr.start_server(model_name)
+                        self.refresh_local_server_status()
+                        resp = requests.post(endpoint, json=payload, headers=headers, timeout=300)
+                    except Exception:
+                        raise ConnectionError(
+                            f"O servidor de IA local ({model_name}) não está respondendo em '{base_url}'.\n\n"
+                            "Você pode iniciá-lo facilmente clicando no botão '▶ Iniciar Servidor Local' "
+                            "ou '📥 Baixar Recursos de IA' na aba 'Configuração Geral'."
+                        )
+                else:
+                    raise ConnectionError(
+                        f"Não foi possível conectar ao servidor de IA local em '{base_url}'.\n\n"
+                        f"Dica: Inicie o servidor local na aba 'Configuração Geral' ou verifique o endpoint."
+                    )
+            except requests.exceptions.Timeout:
+                raise TimeoutError(
+                    f"O servidor local em '{base_url}' excedeu o tempo limite de resposta (300s).\n\n"
+                    "Dica: Se a geração demorar, tente parar e reiniciar o servidor local na aba 'Configuração Geral' "
+                    "ou selecione um modelo mais rápido como 'DeepSeek-R1-1.5B' ou 'Llama-3.2-3B'."
+                )
+
+            if resp.status_code != 200 and "response_format" in resp.text:
+                payload.pop("response_format", None)
+                resp = requests.post(endpoint, json=payload, headers=headers, timeout=300)
+
+            if resp.status_code != 200:
+                raise RuntimeError(f"Erro retornado pelo servidor local Bonsai ({resp.status_code}): {resp.text}")
+
+            data = resp.json()
+            try:
+                text_content = data["choices"][0]["message"]["content"]
+                if text_content:
+                    return text_content
+                raise ValueError("Resposta do modelo local retornou conteúdo vazio.")
+            except (KeyError, IndexError) as e:
+                raise ValueError(f"Resposta em formato inesperado do servidor local: {data}")
+
+        # -------------------------------------------------------------
+        # Modo 2: Provedor Google Gemini (Nuvem com Rotação de Chaves)
+        # -------------------------------------------------------------
+        user_model = self.gemini_model.get().strip() or "gemini-2.5-flash"
 
         # Build candidate models list (try user's configured model first, then standard fallbacks)
         candidate_models = [user_model]
@@ -5068,7 +5647,6 @@ class SystematicReviewApp(tk.Tk):
             if fallback not in candidate_models:
                 candidate_models.append(fallback)
 
-        # Outer loop: rotate through API keys on quota exhaustion
         keys_tried = 0
         max_key_attempts = len(self.gemini_api_keys)
         last_error = None
@@ -5076,7 +5654,6 @@ class SystematicReviewApp(tk.Tk):
         while keys_tried < max_key_attempts:
             api_key = self._get_next_api_key()
             keys_tried += 1
-            key_succeeded = False
 
             for model in candidate_models:
                 # 1. Direct REST API call
@@ -5108,15 +5685,14 @@ class SystematicReviewApp(tk.Tk):
                         except (KeyError, IndexError):
                             pass
                     elif resp.status_code == 429 or "RESOURCE_EXHAUSTED" in resp.text:
-                        # Quota exhausted — rotate to next key
                         has_more = self._rotate_to_next_key(api_key)
                         if has_more:
                             logging.info(f"Chave {self._mask_api_key(api_key)} exaurida (429). Tentando próxima chave...")
-                            break  # Break model loop to retry with next key
+                            break
                         else:
                             raise RuntimeError(
                                 f"Todas as {len(self.gemini_api_keys)} chaves de API atingiram o limite de cota (429 - Resource Exhausted).\n\n"
-                                f"Aguarde alguns minutos para os limites resetarem ou adicione novas chaves na aba 'Configuração Geral'."
+                                f"Aguarde alguns minutos para os limites resetarem ou mude para o modo 'Local Bonsai 1-bit' na aba 'Configuração Geral'."
                             )
                     elif resp.status_code == 503 or "UNAVAILABLE" in resp.text:
                         raise RuntimeError("Modelo Temporariamente Indisponível (Erro 503 - High Demand).\n\nO modelo do Gemini está enfrentando alta demanda temporária nos servidores do Google.\nAguarde alguns segundos e tente novamente.")
@@ -5147,11 +5723,11 @@ class SystematicReviewApp(tk.Tk):
                         has_more = self._rotate_to_next_key(api_key)
                         if has_more:
                             logging.info(f"Chave {self._mask_api_key(api_key)} exaurida via SDK (429). Tentando próxima chave...")
-                            break  # Break model loop to retry with next key
+                            break
                         else:
                             raise RuntimeError(
                                 f"Todas as {len(self.gemini_api_keys)} chaves de API atingiram o limite de cota (429 - Resource Exhausted).\n\n"
-                                f"Aguarde alguns minutos para os limites resetarem ou adicione novas chaves na aba 'Configuração Geral'."
+                                f"Aguarde alguns minutos para os limites resetarem ou mude para o modo 'Local Bonsai 1-bit'."
                             )
                     if "503" in err_str or "UNAVAILABLE" in err_str:
                         raise RuntimeError("Modelo Temporariamente Indisponível (Erro 503 - High Demand).\n\nO modelo do Gemini está enfrentando alta demanda temporária nos servidores do Google.\nAguarde alguns segundos e tente novamente.")
@@ -5159,6 +5735,7 @@ class SystematicReviewApp(tk.Tk):
 
         if last_error:
             raise RuntimeError(f"Falha em todas as tentativas da API Gemini: {last_error}")
+        raise RuntimeError("Todas as tentativas de chamada à IA falharam.")
 
     def stop_batch_gemini_triagem(self):
         """Requests cancellation of the ongoing batch AI screening loop."""

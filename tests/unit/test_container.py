@@ -23,3 +23,18 @@ def test_container_with_gemini_keys():
     container = Container(json_db_path="test.json", pdf_dir="pdfs", gemini_keys=["KEY_1", "KEY_2"])
 
     assert container.gemini_client is not None
+    assert container.ai_client is not None
+
+
+def test_container_with_local_ai():
+    container = Container(
+        json_db_path="test.json",
+        pdf_dir="pdfs",
+        ai_provider="local",
+        local_ai_url="http://localhost:8080/v1",
+        local_ai_model="Ternary-Bonsai-8B"
+    )
+
+    assert container.local_ai_client is not None
+    assert container.ai_client is not None
+    assert container.local_ai_client.model_name == "Ternary-Bonsai-8B"

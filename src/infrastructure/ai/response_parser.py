@@ -59,5 +59,65 @@ class JSONResponseParser:
                 except json.JSONDecodeError:
                     pass
 
+        # 4. Tenta reparar JSON truncado (aspas não fechadas, chaves/colchetes ausentes)
+        try:
+            return JSONResponseParser._repair_truncated_json(raw_text)
+        except Exception as repair_err:
+            logger.warning(f"Tentativa de reparo de JSON truncado falhou: {repair_err}")
+
         logger.error(f"Falha ao parsear resposta da IA como JSON. Conteúdo bruto: {text[:200]}...")
         raise ValueError(f"Não foi possível extrair um JSON válido da resposta da IA: {text[:100]}")
+
+    @staticmethod
+    def _repair_truncated_json(text: str) -> Dict[str, Any]:
+        """Repara JSONs cortados no meio da geração (fecha aspas, remove vírgulas pendentes e fecha chaves/colchetes)."""
+        start = text.find('{')
+        if start == -1:
+            raise ValueError("Nenhuma chave '{' encontrada.")
+        s = text[start:].strip()
+
+        in_string = False
+        escaped = False
+        repaired_chars = []
+        for char in s:
+            if char == '"' and not escaped:
+                in_string = not in_string
+            elif char == '\\' and not escaped:
+                escaped = True
+                repaired_chars.append(char)
+                continue
+            escaped = False
+            repaired_chars.append(char)
+
+        if in_string:
+            repaired_chars.append('"')
+
+        repaired_str = "".join(repaired_chars)
+        repaired_str = re.sub(r',\s*$', '', repaired_str)
+        repaired_str = re.sub(r',\s*([}\]])', r'\1', repaired_str)
+
+        stack = []
+        in_str = False
+        esc = False
+        for char in repaired_str:
+            if char == '"' and not esc:
+                in_str = not in_str
+            elif char == '\\' and not esc:
+                esc = True
+                continue
+            esc = False
+            if not in_str:
+                if char in '{[':
+                    stack.append(char)
+                elif char == '}' and stack and stack[-1] == '{':
+                    stack.pop()
+                elif char == ']' and stack and stack[-1] == '[':
+                    stack.pop()
+
+        for open_char in reversed(stack):
+            if open_char == '{':
+                repaired_str += '}'
+            elif open_char == '[':
+                repaired_str += ']'
+
+        return json.loads(repaired_str)

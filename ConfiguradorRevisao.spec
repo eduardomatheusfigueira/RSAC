@@ -20,8 +20,9 @@ a = Analysis(
     pathex=[WORKSPACE],
     binaries=[],
     datas=[
-        # Embed fonts for the editorial design system
+        # Embed fonts and app assets
         (os.path.join('assets', 'fonts', '*.ttf'), os.path.join('assets', 'fonts')),
+        (os.path.join('assets'), 'assets'),
         # Embed harvester default config JSONs (used as templates)
         (os.path.join('bdtd_harvester', 'bdtd_config.json'), 'bdtd_harvester'),
         (os.path.join('scielo_harvester', 'scielo_config.json'), 'scielo_harvester'),
@@ -60,7 +61,10 @@ a = Analysis(
         'src.core.commands',
         'src.core.commands.base_command',
         'src.core.ports',
+        'src.core.ports.ai_client',
+        'src.core.ports.repositories',
         'src.core.services',
+        'src.core.services.harvest_orchestrator',
         'src.core.services.screening_service',
         'src.core.services.extraction_service',
         'src.app',
@@ -70,6 +74,8 @@ a = Analysis(
         'src.infrastructure.ai',
         'src.infrastructure.ai.response_parser',
         'src.infrastructure.ai.gemini_client',
+        'src.infrastructure.ai.local_ai_client',
+        'src.infrastructure.ai.local_server_manager',
         'src.infrastructure.logging',
         'src.infrastructure.logging.structured_logger',
         'src.infrastructure.persistence',

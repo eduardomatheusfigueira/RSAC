@@ -108,12 +108,35 @@ No Windows, execute o arquivo executável de inicialização ou execute o script
 python config_app/main.py
 ```
 
-### 2. Configuração da API do Gemini AI
+### 2. Configuração de Inteligência Artificial (Gemini ou Local Bonsai 1-bit)
 
+O RSAC permite alternar facilmente entre provedores em nuvem e provedores locais offline:
+
+#### Opção A: Google Gemini (API Nuvem)
 1. Acesse a aba **Configuração Geral**.
-2. No painel **Configuração do Gemini AI**, informe a Chave de API.
-3. Selecione o modelo (ex: `gemini-2.5-flash` ou `gemini-3.6-flash`).
-4. Clique em **Salvar Configuração** e execute o teste de conexão.
+2. Selecione o provedor **Google Gemini (Nuvem)**.
+3. Adicione uma ou mais Chaves de API (o sistema rotaciona chaves automaticamente caso atinja o limite de cota 429).
+4. Selecione o modelo desejado (ex: `gemini-2.5-flash` ou `gemini-3.6-flash`).
+5. Clique em **Salvar Configurações de IA** e execute o **Testar Conexão com IA**.
+
+#### Opção B: Modelos Locais Ternary Bonsai 1-bit / OpenAI-Compatible (100% Gratuito e Offline)
+Os modelos **Ternary Bonsai** da **PrismML** ([Ternary-Bonsai-8B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-8B-gguf) e [Ternary-Bonsai-4B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-4B-gguf)) utilizam quantização ternária de $1.58$ bits, permitindo rodar em computadores comuns com baixíssimo consumo de memória:
+- **Bonsai 4B**: consome apenas **~1.2 GB de RAM/VRAM** (ideal para máquinas leves).
+- **Bonsai 8B**: consome apenas **~2.2 GB de RAM/VRAM** (maior rigor analítico).
+
+1. Baixe os modelos executando o script:
+   ```bash
+   python scripts/download_bonsai_models.py
+   ```
+2. Inicie o servidor local na porta 8080:
+   ```bat
+   Iniciar_Servidor_Bonsai.bat
+   ```
+3. Na aba **Configuração Geral** do RSAC:
+   - Selecione **Local Bonsai 1-bit / OpenAI-Compatible**.
+   - Defina o endpoint: `http://localhost:8080/v1`
+   - Escolha o modelo `Ternary-Bonsai-8B` ou `Ternary-Bonsai-4B`.
+   - Clique em **Testar Conexão com IA**.
 
 ### 3. Definição do Protocolo Metodológico
 
