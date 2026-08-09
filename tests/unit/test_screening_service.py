@@ -89,3 +89,41 @@ def test_screening_service_insufficient_abstract_kept_pending():
 
     assert mock_ai.calls == 0  # Fail-fast: não chamou a IA
     assert updated_paper.decision == Decision.PENDING
+
+
+def test_screening_service_guardrail_overrides_false_inclusion():
+    """Garante que se a IA hallucinar 'Incluído', mas marcar exclusão=True, o sistema força Excluído."""
+    mock_ai = MockAIClient({
+        "decisao": "Incluído",  # Hallucinação do modelo
+        "criterios_inclusao": {"Critério 1": True},
+        "criterios_exclusao": {"Fuga ao tema": True},  # Incorreu em exclusão!
+        "justificativa": "Estudo fala de outros temas."
+    })
+    service = ScreeningService(ai_client=mock_ai)
+
+    paper = Paper(
+        id="P102",
+        title="Estudo Fora do Escopo",
+        authors="Autor Z",
+        year="2024",
+        source="PubMed",
+        research_type="Artigo",
+        institution="UFRJ",
+        abstract="Este artigo trata de mercado de ações e finanças corporativas puras sem relação com políticas públicas.",
+        download_url="http://link",
+    )
+
+    protocol = Protocol(
+        title="Protocolo Políticas Públicas",
+        objective="Analisar políticas públicas",
+        inclusion_criteria=["Critério 1"],
+        exclusion_criteria=["Fuga ao tema"],
+    )
+
+    updated_paper = service.screen_paper_sync(paper, protocol)
+
+    assert mock_ai.calls == 1
+    # O guardrail algorítmico do RSAC deve anular o 'Incluído' hallucinado e garantir 'Excluído'
+    assert updated_paper.decision == Decision.EXCLUDED
+    assert updated_paper.exclusion_criteria == {"Fuga ao tema": True}
+

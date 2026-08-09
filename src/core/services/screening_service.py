@@ -57,25 +57,45 @@ class ScreeningService:
 
         result = self._ai.analyze_screening(paper, protocol)
 
-        decisao_str = result.get("decisao", Decision.PENDING.value)
-        try:
-            new_decision = Decision(decisao_str)
-        except ValueError:
-            new_decision = Decision.PENDING
-
-        updated_paper = paper.with_decision(new_decision)
-
-        # Atualiza critérios de inclusão e exclusão retornados
+        # 1. Atualiza critérios de inclusão e exclusão retornados
         inc_crits: Dict[str, bool] = result.get("criterios_inclusao", {})
-        for crit_name, val in inc_crits.items():
-            updated_paper = updated_paper.with_criterion(crit_name, bool(val), is_exclusion=False)
-
         exc_crits: Dict[str, bool] = result.get("criterios_exclusao", {})
-        for crit_name, val in exc_crits.items():
-            updated_paper = updated_paper.with_criterion(crit_name, bool(val), is_exclusion=True)
 
-        if "justificativa" in result:
-            updated_paper = updated_paper.with_observations(str(result["justificativa"]))
+        updated_paper = paper
+        has_exclusion = False
+        for crit_name, val in exc_crits.items():
+            is_exc = bool(val)
+            updated_paper = updated_paper.with_criterion(crit_name, is_exc, is_exclusion=True)
+            if is_exc:
+                has_exclusion = True
+
+        all_inclusions_met = bool(inc_crits)
+        for crit_name, val in inc_crits.items():
+            is_inc = bool(val)
+            updated_paper = updated_paper.with_criterion(crit_name, is_inc, is_exclusion=False)
+            if not is_inc:
+                all_inclusions_met = False
+
+        # 2. Guardrail Algorítmico Deterministico (Elimina viés de falso positivo de modelos simples)
+        dec_raw = str(result.get("decisao", "")).strip().capitalize()
+        if dec_raw == "Pendente":
+            final_decision = Decision.PENDING
+        elif has_exclusion:
+            final_decision = Decision.EXCLUDED
+        elif not all_inclusions_met:
+            final_decision = Decision.EXCLUDED
+        else:
+            final_decision = Decision.INCLUDED
+
+        # Se excluído sem critério de exclusão marcado, ativa o primeiro critério de exclusão
+        if final_decision == Decision.EXCLUDED and protocol.exclusion_criteria and not has_exclusion:
+            updated_paper = updated_paper.with_criterion(protocol.exclusion_criteria[0], True, is_exclusion=True)
+
+        updated_paper = updated_paper.with_decision(final_decision)
+
+        justificativa = result.get("justificativa") or result.get("observacoes")
+        if justificativa:
+            updated_paper = updated_paper.with_observations(str(justificativa))
 
         if self._repo:
             self._repo.update_paper(updated_paper)

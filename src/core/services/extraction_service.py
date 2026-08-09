@@ -52,18 +52,26 @@ class ExtractionService:
             raise RuntimeError("Cliente de IA não configurado para extração de dados.")
 
         system_instruction = (
-            "Você é um especialista acadêmico responsável pela extração de dados em uma Revisão Sistemática. "
-            "Responda a cada uma das perguntas formuladas estritamente com base no texto fornecido. "
-            "Retorne a resposta EXCLUSIVAMENTE em formato JSON onde cada chave é a pergunta exata e o valor é a resposta factual."
+            "Você é um metodologista e analista sênior responsável pela extração factual de dados em uma Revisão Sistemática. "
+            "Sua tarefa é extrair respostas precisas e estritamente ancoradas no texto fornecido para cada pergunta.\n\n"
+            "DIRETRIZES FUNDAMENTAIS (ZERO ALUCINAÇÃO):\n"
+            "1. Baseie cada resposta EXCLUSIVAMENTE nas afirmações literais e evidências do texto fornecido.\n"
+            "2. Se o texto NÃO contiver a resposta exata para alguma pergunta, responda EXATAMENTE: 'Não informado no texto'.\n"
+            "3. NUNCA deduza, presuma, extrapole ou invente procedimentos, dados estatísticos ou resultados.\n"
+            "4. Responda EXCLUSIVAMENTE em formato JSON com as chaves correspondendo a cada pergunta exata."
         )
 
         prompt = f"""
-        PERGUNTAS DE EXTRAÇÃO:
-        {protocol.extraction_questions}
+        PERGUNTAS DE EXTRAÇÃO DO PROTOCOLO:
+        {json.dumps(protocol.extraction_questions, ensure_ascii=False, indent=2)}
 
-        TEXTO DO ARTIGO:
+        TEXTO DO ARTIGO PARA EXTRAÇÃO:
         Título: {paper.title}
-        Conteúdo: {text_to_analyze[:10000]}
+        Autores: {paper.authors}
+        Ano: {paper.year}
+        Conteúdo: {text_to_analyze[:12000]}
+
+        Retorne o JSON preenchido estritamente com base nos fatos do texto:
         """
 
         answers = self._ai.generate_json(prompt, system_instruction)

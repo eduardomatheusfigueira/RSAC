@@ -6031,8 +6031,8 @@ class SystematicReviewApp(tk.Tk):
                     time.sleep(0.5)
                     continue
 
-                prompt = f"""Você é um Parceiro de Triagem Especialista em Revisões Sistemáticas da Literatura.
-Seu papel é analisar o estudo selecionado abaixo com base estrita no protocolo metodológico fornecido.
+                prompt = f"""Você é um Revisor Acadêmico Sênior, Cético e Rigoroso em Revisões Sistemáticas da Literatura.
+Em revisões sistemáticas metodologicamente rigorosas, mais de 80% a 90% dos artigos são descartados na triagem por não cumprirem com exatidão cumulativa todos os requisitos ou por incorrerem em motivos de exclusão.
 
 CONTEXTO DA REVISÃO SISTEMÁTICA (PROTOCOLO):
 {json.dumps(protocol_info, ensure_ascii=False, indent=2)}
@@ -6040,29 +6040,25 @@ CONTEXTO DA REVISÃO SISTEMÁTICA (PROTOCOLO):
 ESTUDO SELECIONADO PARA TRIAGEM (Título e Resumo):
 {json.dumps(study_info, ensure_ascii=False, indent=2)}
 
-INSTRUÇÕES RIGOROSAS DE AVALIAÇÃO E MARCAÇÃO DE CHECKBOXES:
-1. VERIFICAÇÃO DE INTEGRIDADE DOS DADOS:
-   Se o resumo estiver ausente, em branco, truncado, corrompido, contendo informações deslocadas/desconectadas, ou se os dados forem insuficientes para definir entre Incluído ou Excluído:
-   - Marque "decisao_sugerida": "Pendente".
-   - Defina todos os critérios de inclusão e exclusão como false.
-   - Em "observacoes", descreva expressamente: "Informações ausentes, deslocadas ou insuficientes para definir inclusão/exclusão."
-2. 'criterios_inclusao': Para CADA critério de inclusão listado no protocolo, responda true se o estudo atende, ou false se NÃO atende.
-3. 'criterios_exclusao': Para CADA critério de exclusão listado no protocolo, responda true se o estudo INCORRE no motivo de exclusão ou se deve ser desconsiderado por fuga ao tema/escopo, ou false se NÃO incorre.
-   REGRA OBRIGATÓRIA: Se a decisao_sugerida for "Excluído", você DEVE OBRIGATORIAMENTE marcar true para pelo menos UM critério em 'criterios_exclusao'.
-4. 'perguntas': Responda a cada pergunta analítica com evidências do resumo.
-5. 'decisao_sugerida':
-   - "Incluído": se o trabalho atende a TODOS os critérios de inclusão e NÃO incorre em nenhum critério de exclusão.
-   - "Excluído": se o trabalho falha em critérios de inclusão ou incorre em QUALQUER critério de exclusão.
+DIRETRIZES DE JULGAMENTO (ELIMINAÇÃO ATIVA E ZERO FALSOS POSITIVOS):
+1. Ceticismo Metodológico: Seu papel principal é ELIMINAR ativamente os estudos que não se enquadram com perfeição no escopo. Se houver dúvida ou menção vaga/incidental sem análise empírica concreta, NÃO inclua.
+2. 'criterios_exclusao' (AVALIE PRIMEIRO): Para CADA critério de exclusão, responda true se o estudo INCORRE no motivo de exclusão (fuga ao tema, não-empírico, tipo inadequado, sem metodologia), ou false se NÃO incorre. Se incorrer em qualquer um, a decisão DEVE ser 'Excluído'.
+3. 'criterios_inclusao': Para CADA critério de inclusão, responda true se o estudo atende comprovadamente com base no resumo, ou false se NÃO atende.
+4. 'decisao_sugerida':
+   - "Incluído": se e somente se o trabalho atende a TODOS os critérios de inclusão (todos true) E NÃO incorre em nenhum critério de exclusão (todos false).
+   - "Excluído": se o trabalho falha em QUALQUER critério de inclusão ou incorre em QUALQUER critério de exclusão.
    - "Pendente": se o resumo for omisso, deslocado, corrompido ou insuficiente para tomada de decisão.
+5. 'perguntas': Responda a cada pergunta analítica com evidências do resumo.
 6. 'observacoes': Justificativa técnica citando os critérios ou o motivo de pendência/exclusão.
 
-Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
+Retorne EXCLUSIVAMENTE um objeto JSON válido seguindo a ordem de raciocínio:
 {{
-  "criterios_inclusao": {{ {inc_fmt} }},
+  "analise_metodologica": "1 frase descrevendo o foco, método e dados reais do estudo",
   "criterios_exclusao": {{ {exc_fmt} }},
+  "criterios_inclusao": {{ {inc_fmt} }},
   "perguntas": {{ {q_fmt} }},
-  "decisao_sugerida": "Incluído", "Excluído" ou "Pendente",
-  "observacoes": "Justificativa detalhada..."
+  "decisao_sugerida": "Excluído",
+  "observacoes": "Justificativa técnica detalhada..."
 }}
 """
                 res = None
@@ -6108,25 +6104,35 @@ Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
                     exc_res = res.get('criterios_exclusao', {})
 
                     paper['Criterios'] = paper.get('Criterios', {})
+                    all_inclusions_checked = bool(self.inclusion_criteria)
                     for c in self.inclusion_criteria:
                         val = get_json_key_val(inc_res, c)
-                        if val is not None:
-                            paper['Criterios'][c] = bool(val)
+                        is_inc = bool(val) if val is not None else False
+                        paper['Criterios'][c] = is_inc
+                        if not is_inc:
+                            all_inclusions_checked = False
 
-                    has_exclusion = False
+                    has_exclusion_checked = False
                     for c in self.exclusion_criteria:
                         val = get_json_key_val(exc_res, c)
-                        if val is not None:
-                            is_chk = bool(val)
-                            paper['Criterios'][c] = is_chk
-                            if is_chk:
-                                has_exclusion = True
+                        is_exc = bool(val) if val is not None else False
+                        paper['Criterios'][c] = is_exc
+                        if is_exc:
+                            has_exclusion_checked = True
 
-                    dec = res.get('decisao_sugerida')
-                    if dec in ["Incluído", "Excluído", "Pendente"]:
-                        paper['Decisao'] = dec
+                    dec_raw = str(res.get('decisao_sugerida', '')).strip()
 
-                    if dec == "Excluído" and self.exclusion_criteria and not has_exclusion:
+                    # Guardrail Algorítmico Deterministico do RSAC (Garante rigor metodológico absoluto)
+                    if dec_raw == "Pendente":
+                        paper['Decisao'] = "Pendente"
+                    elif has_exclusion_checked:
+                        paper['Decisao'] = "Excluído"
+                    elif not all_inclusions_checked:
+                        paper['Decisao'] = "Excluído"
+                    else:
+                        paper['Decisao'] = "Incluído"
+
+                    if paper['Decisao'] == "Excluído" and self.exclusion_criteria and not has_exclusion_checked:
                         paper['Criterios'][self.exclusion_criteria[0]] = True
 
                     q_res = res.get('perguntas', {})
@@ -6278,8 +6284,8 @@ Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
                     self.after(0, update_insufficient_single)
                     return
 
-                prompt = f"""Você é um Parceiro de Triagem Especialista em Revisões Sistemáticas da Literatura.
-Seu papel é analisar o estudo selecionado abaixo com base estrita no protocolo metodológico fornecido.
+                prompt = f"""Você é um Revisor Acadêmico Sênior, Cético e Rigoroso em Revisões Sistemáticas da Literatura.
+Em revisões sistemáticas metodologicamente rigorosas, mais de 80% a 90% dos artigos são descartados na triagem por não cumprirem com exatidão cumulativa todos os requisitos ou por incorrerem em motivos de exclusão.
 
 CONTEXTO DA REVISÃO SISTEMÁTICA (PROTOCOLO):
 {json.dumps(protocol_info, ensure_ascii=False, indent=2)}
@@ -6287,28 +6293,24 @@ CONTEXTO DA REVISÃO SISTEMÁTICA (PROTOCOLO):
 ESTUDO SELECIONADO PARA TRIAGEM (Título e Resumo):
 {json.dumps(study_info, ensure_ascii=False, indent=2)}
 
-INSTRUÇÕES RIGOROSAS DE AVALIAÇÃO E MARCAÇÃO DE CHECKBOXES:
-1. VERIFICAÇÃO DE INTEGRIDADE DOS DADOS:
-   Se o resumo estiver ausente, em branco, truncado, corrompido, contendo informações deslocadas/desconectadas, ou se os dados forem insuficientes para definir entre Incluído ou Excluído:
-   - Marque "decisao_sugerida": "Pendente".
-   - Defina todos os critérios de inclusão e exclusão como false.
-   - Em "observacoes", descreva expressamente: "Informações ausentes, deslocadas ou insuficientes para definir inclusão/exclusão."
-2. 'criterios_inclusao': Para CADA critério de inclusão listado no protocolo, responda true se o estudo atende, ou false se NÃO atende.
-3. 'criterios_exclusao': Para CADA critério de exclusão listado no protocolo, responda true se o estudo INCORRE no motivo de exclusão ou se deve ser desconsiderado por fuga ao tema/escopo, ou false se NÃO incorre.
-   REGRA OBRIGATÓRIA: Se a decisao_sugerida for "Excluído", você DEVE OBRIGATORIAMENTE marcar true para pelo menos UM critério em 'criterios_exclusao'.
-4. 'perguntas': Responda a cada pergunta analítica com evidências do resumo.
-5. 'decisao_sugerida':
-   - "Incluído": se o trabalho atende a TODOS os critérios de inclusão e NÃO incorre em nenhum critério de exclusão.
-   - "Excluído": se o trabalho falha em critérios de inclusão ou incorre em QUALQUER critério de exclusão.
+DIRETRIZES DE JULGAMENTO (ELIMINAÇÃO ATIVA E ZERO FALSOS POSITIVOS):
+1. Ceticismo Metodológico: Seu papel principal é ELIMINAR ativamente os estudos que não se enquadram com perfeição no escopo. Se houver dúvida ou menção vaga/incidental sem análise empírica concreta, NÃO inclua.
+2. 'criterios_exclusao' (AVALIE PRIMEIRO): Para CADA critério de exclusão, responda true se o estudo INCORRE no motivo de exclusão (fuga ao tema, não-empírico, tipo inadequado, sem metodologia), ou false se NÃO incorre. Se incorrer em qualquer um, a decisão DEVE ser 'Excluído'.
+3. 'criterios_inclusao': Para CADA critério de inclusão, responda true se o estudo atende comprovadamente com base no resumo, ou false se NÃO atende.
+4. 'decisao_sugerida':
+   - "Incluído": se e somente se o trabalho atende a TODOS os critérios de inclusão (todos true) E NÃO incorre em nenhum critério de exclusão (todos false).
+   - "Excluído": se o trabalho falha em QUALQUER critério de inclusão ou incorre em QUALQUER critério de exclusão.
    - "Pendente": se o resumo for omisso, deslocado, corrompido ou insuficiente para tomada de decisão.
+5. 'perguntas': Responda a cada pergunta analítica com evidências do resumo.
 6. 'observacoes': Justificativa técnica citando os critérios ou o motivo de pendência/exclusão.
 
-Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
+Retorne EXCLUSIVAMENTE um objeto JSON válido seguindo a ordem de raciocínio:
 {{
-  "criterios_inclusao": {{ {inc_fmt} }},
+  "analise_metodologica": "1 frase descrevendo o foco, método e dados reais do estudo",
   "criterios_exclusao": {{ {exc_fmt} }},
+  "criterios_inclusao": {{ {inc_fmt} }},
   "perguntas": {{ {q_fmt} }},
-  "decisao_sugerida": "Incluído", "Excluído" ou "Pendente",
+  "decisao_sugerida": "Excluído",
   "observacoes": "Justificativa detalhada..."
 }}
 """
@@ -6351,30 +6353,40 @@ Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
                         exc_res = res.get('criterios_exclusao', {})
 
                         # 1. Update Inclusion Criteria Checkboxes
+                        all_inclusions_checked = bool(self.inclusion_criteria)
                         for c in self.inclusion_criteria:
                             if c in self.dynamic_vars.get('criterios', {}):
                                 val = get_json_key_val(inc_res, c)
-                                if val is not None:
-                                    self.dynamic_vars['criterios'][c].set(bool(val))
+                                is_inc = bool(val) if val is not None else False
+                                self.dynamic_vars['criterios'][c].set(is_inc)
+                                if not is_inc:
+                                    all_inclusions_checked = False
 
                         # 2. Update Exclusion Criteria Checkboxes
                         has_exclusion_checked = False
                         for c in self.exclusion_criteria:
                             if c in self.dynamic_vars.get('criterios', {}):
                                 val = get_json_key_val(exc_res, c)
-                                if val is not None:
-                                    is_chk = bool(val)
-                                    self.dynamic_vars['criterios'][c].set(is_chk)
-                                    if is_chk:
-                                        has_exclusion_checked = True
+                                is_chk = bool(val) if val is not None else False
+                                self.dynamic_vars['criterios'][c].set(is_chk)
+                                if is_chk:
+                                    has_exclusion_checked = True
 
-                        # 3. Decision Dropdown
-                        dec = res.get('decisao_sugerida')
-                        if dec in ["Incluído", "Excluído", "Pendente"]:
-                            self.dynamic_vars['decisao'].set(dec)
+                        # 3. Decision Guardrail Algorítmico Deterministico
+                        dec_raw = str(res.get('decisao_sugerida', '')).strip()
+                        if dec_raw == "Pendente":
+                            final_dec = "Pendente"
+                        elif has_exclusion_checked:
+                            final_dec = "Excluído"
+                        elif not all_inclusions_checked:
+                            final_dec = "Excluído"
+                        else:
+                            final_dec = "Incluído"
+
+                        self.dynamic_vars['decisao'].set(final_dec)
 
                         # Fallback Guarantee: If decision is Excluído but no exclusion checkbox was set to True, auto-select primary exclusion criterion
-                        if dec == "Excluído" and self.exclusion_criteria and not has_exclusion_checked:
+                        if final_dec == "Excluído" and self.exclusion_criteria and not has_exclusion_checked:
                             primary_exc = self.exclusion_criteria[0]
                             if primary_exc in self.dynamic_vars.get('criterios', {}):
                                 self.dynamic_vars['criterios'][primary_exc].set(True)
@@ -6575,19 +6587,21 @@ Retorne EXCLUSIVAMENTE um objeto JSON válido no formato:
 
         def worker():
             try:
-                prompt = f"""Você é um Assistente Especialista em Extração de Dados para Revisões Sistemáticas.
-Seu papel é analisar o estudo abaixo (Resumo e Texto Completo/PDF se disponível) e extrair rigorosamente os parâmetros de interesse solicitados.
+                prompt = f"""Você é um Metodologista e Analista Sênior responsável pela Extração de Dados em Revisões Sistemáticas.
+Seu papel é analisar o estudo abaixo (Resumo e Texto Completo/PDF se disponível) e extrair com rigor factual absoluto as respostas para cada campo solicitado.
 
-CAMPOS DE EXTRAÇÃO DESEJADOS:
+CAMPOS DE EXTRAÇÃO DO PROTOCOLO:
 {json.dumps(self.campos_extracao, ensure_ascii=False, indent=2)}
 
 INFORMAÇÕES DO ESTUDO:
 {json.dumps(study_info, ensure_ascii=False, indent=2)}
 
-INSTRUÇÕES:
-1. Para cada campo de extração solicitado, sintetize a informação exata presente no texto. Se o texto não mencionar, responda 'Não informado no texto'.
-2. Defina o status da extração como 'Concluída' se as informações principais foram identificadas, ou 'Pendente' caso faltem dados essenciais.
-3. No campo 'observacoes', anote observações metodológicas, limitações do estudo, viés ou destaques relevantes.
+DIRETRIZES FUNDAMENTAIS DE EXTRAÇÃO (ZERO ALUCINAÇÃO):
+1. Ancoragem Textual Estrita: Responda a cada campo EXCLUSIVAMENTE com base nas informações explicitamente afirmadas no texto.
+2. Não Inventar Dados: Se a informação solicitada NÃO constar no resumo ou no texto do PDF, responda EXATAMENTE: 'Não informado no texto'.
+3. Síntese Clara: Mantenha as respostas concisas, informativas e focadas nos dados reais (métodos, amostras, tratamentos, desfechos).
+4. Status: Defina 'status_extracao' como 'Concluída' se os dados principais foram localizados, ou 'Pendente' se as informações essenciais estiverem ausentes.
+5. Observações: Anote limitações metodológicas, ameaças à validade ou ressalvas técnicas.
 
 Retorne EXCLUSIVAMENTE um objeto JSON válido com a seguinte estrutura:
 {{

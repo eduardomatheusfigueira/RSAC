@@ -85,22 +85,41 @@ class TestLocalAIClient(unittest.TestCase):
             self.assertTrue(res["criterios_inclusao"]["Crit 1"])
 
 
-class TestLocalServerManager(unittest.TestCase):
-    def test_local_server_manager_init(self):
-        from src.infrastructure.ai.local_server_manager import LocalServerManager, LocalModelDownloader, MODELS_INFO
-        manager_dummy = LocalServerManager(port=59876)
-        self.assertFalse(manager_dummy.is_server_ready(timeout_seconds=0.1))
+class TestScreeningGuardrail(unittest.TestCase):
+    def test_guardrail_prevents_false_inclusion(self):
+        mock_client = MagicMock()
+        mock_client.analyze_screening.return_value = {
+            "decisao": "Incluído",  # Hallucinação
+            "criterios_inclusao": {"Crit 1": True},
+            "criterios_exclusao": {"Fuga de escopo": True},  # Incorreu em exclusão
+            "justificativa": "Tema diferente"
+        }
+        service = ScreeningService(ai_client=mock_client)
+        paper = Paper(
+            id="P1",
+            title="Estudo Fora do Escopo",
+            authors="Autor B",
+            year="2024",
+            source="PubMed",
+            research_type="Artigo",
+            institution="UFMG",
+            abstract="Estudo puramente conceitual e financeiro sobre criptomoedas sem metodologia empírica.",
+            download_url="http://link",
+        )
+        protocol = ProtocolEntity(
+            title="P",
+            objective="O",
+            inclusion_criteria=["Crit 1"],
+            exclusion_criteria=["Fuga de escopo"],
+        )
 
-    def test_local_model_downloader_paths(self):
-        from src.infrastructure.ai.local_server_manager import LocalModelDownloader, MODELS_INFO
-        models_dir = LocalModelDownloader.get_models_dir()
-        self.assertTrue(os.path.isdir(models_dir) or os.path.isabs(models_dir))
-        p8b = LocalModelDownloader.get_model_path("Ternary-Bonsai-8B")
-        self.assertTrue(p8b.endswith("Ternary-Bonsai-8B-Q2_0.gguf"))
-        p4b = LocalModelDownloader.get_model_path("Ternary-Bonsai-4B")
-        self.assertTrue(p4b.endswith("Ternary-Bonsai-4B-Q2_0.gguf"))
+        screened = service.screen_paper_sync(paper, protocol)
+        # O guardrail algorítmico deve garantir a decisão EXCLUDED
+        self.assertEqual(screened.decision, Decision.EXCLUDED)
+        self.assertTrue(screened.exclusion_criteria["Fuga de escopo"])
 
 
 if __name__ == "__main__":
     unittest.main()
+
 

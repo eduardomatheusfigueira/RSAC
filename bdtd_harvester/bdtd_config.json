@@ -1,6 +1,6 @@
 {
-    "db_path": "C:/Users/eduardo.figueira/Downloads/dados publicos/2_bdtd_metadata.db",
-    "export_path": "C:/Users/eduardo.figueira/Downloads/dados publicos/2_bdtd_resultados.xlsx",
+    "db_path": "D:/Downloads/rs teste/2_bdtd_metadata.db",
+    "export_path": "D:/Downloads/rs teste/2_bdtd_resultados.xlsx",
     "limit": null,
     "delay": 2.5,
     "search_type": "AllFields",
@@ -8,11 +8,12 @@
     "filters": {
         "format": "",
         "institution": "",
-        "publishDate": "[2014 TO 2024]",
+        "publishDate": "[2010 TO 2022]",
         "language": "Português, Inglês, Espanhol"
     },
-    "scrape_details": false,
+    "scrape_details": true,
     "keywords": [
-        "\"causalidade\" AND \"saneamento\""
+        "\"movimento sanitarista\" AND \"Brasil\"",
+        "\"movimento sanitarista\" AND \"América Latina\""
     ]
 }

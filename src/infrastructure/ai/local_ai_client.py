@@ -102,25 +102,23 @@ class LocalAIClient:
     ) -> Dict[str, Any]:
         """
         Analisa um artigo para a Triagem 1 contra os critérios e objetivos do protocolo.
-        Garante que modelos menores avaliem múltiplos critérios de inclusão e exclusão individualmente.
+        Aplica arquitetura de Eliminação Ativa e Chain-of-Thought para máxima precisão em modelos simples.
         """
         inc_crits_list = protocol.inclusion_criteria or ["Aderência temática direta aos objetivos da pesquisa"]
         exc_crits_list = protocol.exclusion_criteria or ["Fuga ao tema ou metodologia insuficiente"]
 
-        inc_example = {c: True for c in inc_crits_list}
-        exc_example = {c: False for c in exc_crits_list}
+        inc_example = {c: False for c in inc_crits_list}
+        exc_example = {c: True for c in exc_crits_list}
 
         system_instruction = (
-            "Você é um assistente acadêmico sênior e metodologista rigoroso especializado em Revisões Sistemáticas da Literatura. "
-            "Sua tarefa é analisar o artigo fornecido contra CADA UM dos critérios de inclusão e exclusão informados. "
-            "Responda EXCLUSIVAMENTE em formato JSON com as chaves: 'decisao' ('Incluído', 'Excluído' ou 'Pendente'), "
-            "'criterios_inclusao' (dicionário onde CADA critério de inclusão recebe true se atendido ou false se não atendido), "
-            "'criterios_exclusao' (dicionário onde CADA critério de exclusão recebe true se incorrido ou false se não incorrido) e 'justificativa'.\n\n"
-            "REGRAS LÓGICAS ESTRITAS:\n"
-            "1. Avalie CADA critério de inclusão e exclusão individualmente. NUNCA resuma ou omita critérios.\n"
-            "2. 'Incluído': Se e somente se TODOS os critérios de inclusão forem true E TODOS os critérios de exclusão forem false.\n"
-            "3. 'Excluído': Se QUALQUER critério de inclusão for false OU se QUALQUER critério de exclusão for true.\n"
-            "4. 'Pendente': Se o resumo for ausente, omisso ou insuficiente para avaliar com certeza."
+            "Você é um Revisor Acadêmico Sênior, Cético e Rigoroso em Revisões Sistemáticas da Literatura. "
+            "Em revisões sistemáticas metodologicamente rigorosas, mais de 80% a 90% dos artigos são descartados na triagem por não cumprirem com exatidão cumulativa todos os requisitos ou por incorrerem em motivos de exclusão.\n\n"
+            "DIRETRIZES DE JULGAMENTO (ELIMINAÇÃO ATIVA):\n"
+            "1. Ceticismo Metodológico: Seu papel principal é ELIMINAR ativamente os estudos que não se enquadram com perfeição no escopo delimitado.\n"
+            "2. Avaliação de Exclusão Primeiro: Verifique primeiro se o estudo incorre em QUALQUER critério de exclusão (fuga ao tema, não-empírico, tipo inadequado, sem metodologia). Se incorrer em um só, marque true para o critério e defina 'decisao': 'Excluído'.\n"
+            "3. Avaliação Cumulativa de Inclusão: Para 'Incluído', o estudo DEVE atender expressamente a TODOS os critérios de inclusão (todos true) E a NENHUM critério de exclusão (todos false).\n"
+            "4. Pendência: Se o resumo for omisso, insuficiente ou não permitir julgamento seguro, marque 'decisao': 'Pendente'.\n"
+            "5. Responda ESTRITAMENTE em formato JSON."
         )
 
         prompt = f"""
@@ -128,11 +126,11 @@ class LocalAIClient:
         Título: {protocol.title}
         Objetivo: {protocol.objective}
 
-        CRITÉRIOS DE INCLUSÃO (Avalie cada um individualmente como true ou false):
-        {json.dumps(inc_crits_list, ensure_ascii=False, indent=2)}
-
-        CRITÉRIOS DE EXCLUSÃO (Avalie cada um individualmente como true ou false):
+        CRITÉRIOS DE EXCLUSÃO (Marque true se o artigo incorre no motivo de descarte, false se limpo):
         {json.dumps(exc_crits_list, ensure_ascii=False, indent=2)}
+
+        CRITÉRIOS DE INCLUSÃO (Marque true se o artigo atende comprovadamente, false se NÃO atende):
+        {json.dumps(inc_crits_list, ensure_ascii=False, indent=2)}
 
         DADOS DO ARTIGO:
         Título: {paper.title}
@@ -141,12 +139,13 @@ class LocalAIClient:
         Ano: {paper.year}
         Fonte: {paper.source}
 
-        ESTRUTURA JSON OBRIGATÓRIA (Preencha todos os critérios individualmente no dicionário):
+        ESTRUTURA JSON OBRIGATÓRIA (Siga rigorosamente a ordem para raciocinar antes de decidir):
         {{
-          "decisao": "Incluído",
-          "criterios_inclusao": {json.dumps(inc_example, ensure_ascii=False)},
+          "analise_metodologica": "1 frase descrevendo o que o estudo realmente faz (objeto, método e população)",
           "criterios_exclusao": {json.dumps(exc_example, ensure_ascii=False)},
-          "justificativa": "Justificativa técnica baseada nas evidências do título e resumo..."
+          "criterios_inclusao": {json.dumps(inc_example, ensure_ascii=False)},
+          "decisao": "Excluído",
+          "justificativa": "Justificativa técnica detalhando os motivos de inclusão, exclusão ou pendência."
         }}
         """
 

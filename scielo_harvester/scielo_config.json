@@ -5,30 +5,7 @@
     "delay": 2.5,
     "search_field": "",
     "keywords": [
-        "\"inferência causal\" AND \"políticas públicas\"",
-        "\"inferência causal\" AND \"política pública\"",
-        "\"inferência causal\" AND \"public policy\"",
-        "\"inferência causal\" AND \"public policies\"",
-        "\"inferência causal\" AND \"programa governamental\"",
-        "\"causalidade\" AND \"políticas públicas\"",
-        "\"causalidade\" AND \"política pública\"",
-        "\"causalidade\" AND \"public policy\"",
-        "\"causalidade\" AND \"public policies\"",
-        "\"causalidade\" AND \"programa governamental\"",
-        "\"avaliação de impacto\" AND \"políticas públicas\"",
-        "\"avaliação de impacto\" AND \"política pública\"",
-        "\"avaliação de impacto\" AND \"public policy\"",
-        "\"avaliação de impacto\" AND \"public policies\"",
-        "\"avaliação de impacto\" AND \"programa governamental\"",
-        "\"causal inference\" AND \"políticas públicas\"",
-        "\"causal inference\" AND \"política pública\"",
-        "\"causal inference\" AND \"public policy\"",
-        "\"causal inference\" AND \"public policies\"",
-        "\"causal inference\" AND \"programa governamental\"",
-        "\"impact evaluation\" AND \"políticas públicas\"",
-        "\"impact evaluation\" AND \"política pública\"",
-        "\"impact evaluation\" AND \"public policy\"",
-        "\"impact evaluation\" AND \"public policies\"",
-        "\"impact evaluation\" AND \"programa governamental\""
+        "\"movimento sanitarista\" AND \"Brasil\"",
+        "\"movimento sanitarista\" AND \"América Latina\""
     ]
 }
