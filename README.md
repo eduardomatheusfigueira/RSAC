@@ -108,18 +108,26 @@ No Windows, execute o arquivo executável de inicialização ou execute o script
 python config_app/main.py
 ```
 
-### 2. Configuração de Inteligência Artificial (Gemini ou Local Bonsai 1-bit)
+### 2. Configuração de Inteligência Artificial (Gemini, Qwen 3.8 ou Local Bonsai)
 
 O RSAC permite alternar facilmente entre provedores em nuvem e provedores locais offline:
 
-#### Opção A: Google Gemini (API Nuvem)
-1. Acesse a aba **Configuração Geral**.
+#### Opção A: Alibaba Qwen (DashScope / OpenAI-Compatible - Flagship Qwen 3.8-Max) ⭐
+O **Qwen 3.8-Max** da Alibaba Cloud (2.4T parâmetros) oferece excelência em raciocínio, codificação e síntese textual:
+1. Acesse o menu de configurações de IA (ícone ⚙ ou aba de IA).
+2. Selecione o provedor **Alibaba Qwen (DashScope / Qwen 3.8-Max)**.
+3. Insira sua chave de API DashScope (`sk-...`). O sistema gerencia múltiplas chaves e rotaciona automaticamente se houver limite de cota.
+4. Escolha o modelo (padrão: `qwen3.8-max`, ou `qwen-plus`/`qwen-turbo`).
+5. Clique em **Salvar Configurações de IA** e valide com **Testar Conexão com IA**.
+
+#### Opção B: Google Gemini (API Nuvem)
+1. Acesse o menu de configurações de IA.
 2. Selecione o provedor **Google Gemini (Nuvem)**.
 3. Adicione uma ou mais Chaves de API (o sistema rotaciona chaves automaticamente caso atinja o limite de cota 429).
 4. Selecione o modelo desejado (ex: `gemini-2.5-flash` ou `gemini-3.6-flash`).
 5. Clique em **Salvar Configurações de IA** e execute o **Testar Conexão com IA**.
 
-#### Opção B: Modelos Locais Ternary Bonsai 1-bit / OpenAI-Compatible (100% Gratuito e Offline)
+#### Opção C: Modelos Locais Ternary Bonsai 1-bit / OpenAI-Compatible (100% Gratuito e Offline)
 Os modelos **Ternary Bonsai** da **PrismML** ([Ternary-Bonsai-8B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-8B-gguf) e [Ternary-Bonsai-4B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-4B-gguf)) utilizam quantização ternária de $1.58$ bits, permitindo rodar em computadores comuns com baixíssimo consumo de memória:
 - **Bonsai 4B**: consome apenas **~1.2 GB de RAM/VRAM** (ideal para máquinas leves).
 - **Bonsai 8B**: consome apenas **~2.2 GB de RAM/VRAM** (maior rigor analítico).
@@ -132,7 +140,7 @@ Os modelos **Ternary Bonsai** da **PrismML** ([Ternary-Bonsai-8B-gguf](https://h
    ```bat
    Iniciar_Servidor_Bonsai.bat
    ```
-3. Na aba **Configuração Geral** do RSAC:
+3. No RSAC:
    - Selecione **Local Bonsai 1-bit / OpenAI-Compatible**.
    - Defina o endpoint: `http://localhost:8080/v1`
    - Escolha o modelo `Ternary-Bonsai-8B` ou `Ternary-Bonsai-4B`.

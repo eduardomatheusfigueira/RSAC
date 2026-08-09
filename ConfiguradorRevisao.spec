@@ -74,6 +74,7 @@ a = Analysis(
         'src.infrastructure.ai',
         'src.infrastructure.ai.response_parser',
         'src.infrastructure.ai.gemini_client',
+        'src.infrastructure.ai.qwen_client',
         'src.infrastructure.ai.local_ai_client',
         'src.infrastructure.ai.local_server_manager',
         'src.infrastructure.logging',

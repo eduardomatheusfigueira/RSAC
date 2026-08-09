@@ -17,6 +17,7 @@ if root_dir not in sys.path:
 
 from src.infrastructure.ai.local_ai_client import LocalAIClient
 from src.infrastructure.ai.gemini_client import GeminiClient
+from src.infrastructure.ai.qwen_client import QwenClient, DEFAULT_QWEN_BASE_URL, DEFAULT_QWEN_MODEL
 from src.core.domain.entities import Paper, Protocol as ProtocolEntity, Decision
 from src.app.container import Container
 from src.core.services.screening_service import ScreeningService
@@ -85,6 +86,82 @@ class TestLocalAIClient(unittest.TestCase):
             self.assertTrue(res["criterios_inclusao"]["Crit 1"])
 
 
+class TestQwenClient(unittest.TestCase):
+    def test_qwen_client_init(self):
+        client = QwenClient(
+            api_keys=["sk-test1", "sk-test2"],
+            base_url="https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            primary_model="qwen3.8-max"
+        )
+        self.assertEqual(client.base_url, "https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+        self.assertEqual(client.primary_model, "qwen3.8-max")
+        self.assertEqual(len(client._key_states), 2)
+
+    def test_qwen_client_generate_json(self):
+        client = QwenClient(api_keys=["sk-test1"], primary_model="qwen3.8-max")
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"status": "sucesso", "modelo": "qwen3.8-max"}'
+                    }
+                }
+            ]
+        }
+        with patch("requests.post", return_value=mock_resp) as mock_post:
+            res = client.generate_json("Teste de prompt", system_instruction="Instrucao")
+            self.assertEqual(res, {"status": "sucesso", "modelo": "qwen3.8-max"})
+            mock_post.assert_called_once()
+            call_kwargs = mock_post.call_args[1]
+            self.assertEqual(call_kwargs["headers"]["Authorization"], "Bearer sk-test1")
+            self.assertEqual(call_kwargs["json"]["model"], "qwen3.8-max")
+
+    def test_qwen_client_screening(self):
+        client = QwenClient(api_keys=["sk-test1"], primary_model="qwen3.8-max")
+        mock_resp = MagicMock()
+        mock_resp.status_code = 200
+        mock_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": '{"analise_metodologica": "Estudo empírico", "criterios_exclusao": {"Fuga": false}, "criterios_inclusao": {"Aderência": true}, "decisao": "Incluído", "justificativa": "Dentro do escopo"}'
+                    }
+                }
+            ]
+        }
+        paper = Paper(
+            id="P1",
+            title="Qwen 3.8 em Revisão Sistemática",
+            authors="Alibaba",
+            year="2026",
+            source="arXiv",
+            research_type="Artigo",
+            institution="Alibaba Cloud",
+            abstract="Avaliação empírica do Qwen3.8-Max em triagem sistemática.",
+            download_url="http://link",
+        )
+        protocol = ProtocolEntity(title="P", objective="O", inclusion_criteria=["Aderência"], exclusion_criteria=["Fuga"])
+
+        with patch("requests.post", return_value=mock_resp):
+            res = client.analyze_screening(paper, protocol)
+            self.assertEqual(res["decisao"], "Incluído")
+            self.assertTrue(res["criterios_inclusao"]["Aderência"])
+            self.assertFalse(res["criterios_exclusao"]["Fuga"])
+
+    def test_container_with_qwen(self):
+        container = Container(
+            ai_provider="qwen",
+            qwen_keys=["sk-test1234"],
+            qwen_model="qwen3.8-max",
+            json_db_path="test_session.json"
+        )
+        self.assertIsNotNone(container.qwen_client)
+        self.assertEqual(container.ai_client, container.qwen_client)
+        self.assertEqual(container.qwen_client.primary_model, "qwen3.8-max")
+
+
 class TestScreeningGuardrail(unittest.TestCase):
     def test_guardrail_prevents_false_inclusion(self):
         mock_client = MagicMock()
@@ -121,5 +198,6 @@ class TestScreeningGuardrail(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
 
 

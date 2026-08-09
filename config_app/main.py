@@ -246,15 +246,24 @@ class SystematicReviewApp(tk.Tk):
         self.protocol_widgets = {}
         self.protocol_db_vars = {}
 
-        # Initialize AI Config (Google Gemini and Local Bonsai / OpenAI-Compatible)
+        # Initialize AI Config (Google Gemini, Alibaba Qwen/DashScope, and Local Bonsai / OpenAI-Compatible)
         self.var_ai_enabled = tk.BooleanVar(value=True)  # Global toggle for AI features
-        self.ai_provider = tk.StringVar(value="gemini")  # "gemini" or "local"
+        self.ai_provider = tk.StringVar(value="gemini")  # "gemini", "qwen" or "local"
         self.local_ai_url = tk.StringVar(value="http://localhost:8080/v1")
         self.local_ai_model = tk.StringVar(value="Ternary-Bonsai-8B")
         self.gemini_api_keys = []  # List of API keys for rotation
         self.gemini_current_key_index = 0  # Current key index for rotation
         self.gemini_exhausted_keys = set()  # Keys that hit quota limits this session
         self.gemini_model = tk.StringVar(value="gemini-2.5-flash")
+
+        # Alibaba Qwen / DashScope State
+        self.qwen_api_keys = []  # List of DashScope API keys for rotation
+        self.qwen_current_key_index = 0
+        self.qwen_exhausted_keys = set()
+        self.qwen_base_url = tk.StringVar(value="https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+        self.qwen_model = tk.StringVar(value="qwen3.8-max")
+        self.qwen_region_preset = tk.StringVar(value="Internacional (Singapore) - https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+
         self.local_server_mgr = LocalServerManager(port=8080)
         self.load_gemini_config()
 
@@ -2184,24 +2193,34 @@ class SystematicReviewApp(tk.Tk):
         provider_frame.pack(fill="x", pady=(0, 15))
         provider_frame.columnconfigure(0, weight=1)
         provider_frame.columnconfigure(1, weight=1)
+        provider_frame.columnconfigure(2, weight=1)
 
         rb_gemini = ttk.Radiobutton(
             provider_frame,
-            text="🌐 Google Gemini (Nuvem / Multi-Key com Rotação)",
+            text="🌐 Google Gemini (Nuvem / Multi-Key)",
             variable=self.ai_provider,
             value="gemini",
             command=self._on_ai_provider_changed
         )
         rb_gemini.grid(row=0, column=0, sticky="w", padx=10, pady=5)
 
+        rb_qwen = ttk.Radiobutton(
+            provider_frame,
+            text="☁️ Alibaba Qwen (DashScope / Qwen 3.8-Max)",
+            variable=self.ai_provider,
+            value="qwen",
+            command=self._on_ai_provider_changed
+        )
+        rb_qwen.grid(row=0, column=1, sticky="w", padx=10, pady=5)
+
         rb_local = ttk.Radiobutton(
             provider_frame,
-            text="💻 Local Bonsai 1-bit / OpenAI-Compatible (Offline / 100% Gratuito)",
+            text="💻 Servidor Local / Bonsai (Offline / Gratuito)",
             variable=self.ai_provider,
             value="local",
             command=self._on_ai_provider_changed
         )
-        rb_local.grid(row=0, column=1, sticky="w", padx=10, pady=5)
+        rb_local.grid(row=0, column=2, sticky="w", padx=10, pady=5)
 
         # 3. Container for Provider Specific Settings
         self.provider_settings_container = ttk.Frame(inner)
@@ -2209,6 +2228,7 @@ class SystematicReviewApp(tk.Tk):
 
         # 3A. Google Gemini Config Card
         self.frame_gemini_config = ttk.Frame(self.provider_settings_container)
+
         
         keys_frame = ttk.LabelFrame(self.frame_gemini_config, text="Chaves de API do Google Gemini (Multi-Key com Rotação de Cota)", padding=15)
         keys_frame.pack(fill="x", pady=(0, 15))
@@ -2262,8 +2282,121 @@ class SystematicReviewApp(tk.Tk):
             style="Subtitle.TLabel"
         ).grid(row=1, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
-        # 3B. Local Bonsai 1-bit / OpenAI-Compatible Config Card
+        # 3B. Alibaba Qwen (DashScope / OpenAI-Compatible) Config Card
+        self.frame_qwen_config = ttk.Frame(self.provider_settings_container)
+
+        qwen_keys_frame = ttk.LabelFrame(self.frame_qwen_config, text="Chaves de API do Alibaba Qwen (DashScope Model Studio / Multi-Key)", padding=15)
+        qwen_keys_frame.pack(fill="x", pady=(0, 15))
+        qwen_keys_frame.columnconfigure(1, weight=1)
+
+        ttk.Label(qwen_keys_frame, text="Chaves Cadastradas:", style="Bold.TLabel").grid(row=0, column=0, sticky="nw", pady=5)
+
+        qwen_keys_container = ttk.Frame(qwen_keys_frame)
+        qwen_keys_container.grid(row=0, column=1, columnspan=2, sticky="ew", padx=10, pady=5)
+        qwen_keys_container.columnconfigure(0, weight=1)
+
+        self.lst_qwen_keys = tk.Listbox(qwen_keys_container, height=4, font=("Segoe UI", 9), selectmode=tk.SINGLE)
+        self.lst_qwen_keys.grid(row=0, column=0, sticky="ew", pady=(0, 5))
+        self._refresh_qwen_keys_listbox()
+
+        self.lbl_qwen_key_status = ttk.Label(qwen_keys_container, text="", foreground="#555555", font=("Segoe UI", 8))
+        self.lbl_qwen_key_status.grid(row=1, column=0, sticky="w")
+        self._update_qwen_key_status_label()
+
+        add_qwen_key_frame = ttk.Frame(qwen_keys_container)
+        add_qwen_key_frame.grid(row=2, column=0, sticky="ew", pady=(5, 0))
+        add_qwen_key_frame.columnconfigure(0, weight=1)
+
+        self.ent_new_qwen_key = ttk.Entry(add_qwen_key_frame, show="*", width=40)
+        self.ent_new_qwen_key.grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        self.ent_new_qwen_key.bind("<Return>", lambda e: self._add_qwen_key())
+
+        btn_qwen_keys_frame = ttk.Frame(add_qwen_key_frame)
+        btn_qwen_keys_frame.grid(row=0, column=1, sticky="e")
+
+        ttk.Button(btn_qwen_keys_frame, text="+ Adicionar Chave", style="Secondary.TButton", command=self._add_qwen_key).pack(side="left", padx=2)
+        ttk.Button(btn_qwen_keys_frame, text="- Remover Chave", style="Secondary.TButton", command=self._remove_qwen_key).pack(side="left", padx=2)
+
+        qwen_endpoint_frame = ttk.LabelFrame(self.frame_qwen_config, text="Endpoint e Modelo do Alibaba Qwen", padding=15)
+        qwen_endpoint_frame.pack(fill="x", pady=(0, 15))
+        qwen_endpoint_frame.columnconfigure(1, weight=1)
+
+        ttk.Label(qwen_endpoint_frame, text="Região / Preset:", style="Bold.TLabel").grid(row=0, column=0, sticky="w", pady=5)
+        self.cb_qwen_region = ttk.Combobox(
+            qwen_endpoint_frame,
+            textvariable=self.qwen_region_preset,
+            values=[
+                "Internacional (Singapore) - https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+                "EUA (Virginia) - https://dashscope-us.aliyuncs.com/compatible-mode/v1",
+                "China (Beijing) - https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "OpenRouter - https://openrouter.ai/api/v1",
+                "Personalizado",
+            ],
+            state="readonly",
+            width=55
+        )
+        self.cb_qwen_region.grid(row=0, column=1, sticky="ew", padx=10, pady=5)
+        self.cb_qwen_region.bind("<<ComboboxSelected>>", self._on_qwen_region_selected)
+
+        ttk.Label(qwen_endpoint_frame, text="URL do Endpoint:", style="Bold.TLabel").grid(row=1, column=0, sticky="w", pady=5)
+        self.ent_qwen_url = ttk.Entry(qwen_endpoint_frame, textvariable=self.qwen_base_url)
+        self.ent_qwen_url.grid(row=1, column=1, sticky="ew", padx=10, pady=5)
+
+        ttk.Label(qwen_endpoint_frame, text="Modelo Ativo:", style="Bold.TLabel").grid(row=2, column=0, sticky="w", pady=5)
+        self.cb_qwen_model = ttk.Combobox(
+            qwen_endpoint_frame,
+            textvariable=self.qwen_model,
+            values=[
+                "qwen3.8-max",
+                "qwen-plus",
+                "qwen-turbo",
+                "qwen-max",
+                "qwen-2.5-72b-instruct",
+                "qwen-2.5-32b-instruct",
+                "qwen-2.5-14b-instruct",
+                "qwen-2.5-7b-instruct",
+            ],
+            state="normal",
+            width=28
+        )
+        self.cb_qwen_model.grid(row=2, column=1, sticky="w", padx=10, pady=5)
+
+        ttk.Label(
+            qwen_endpoint_frame,
+            text="Recomendado: 'qwen3.8-max' (2.4T parâmetros) para raciocínio frontier, ou 'qwen-plus'/'qwen-turbo' para velocidade e economia.",
+            style="Subtitle.TLabel"
+        ).grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        info_qwen = ttk.LabelFrame(self.frame_qwen_config, text="ℹ️ Sobre o Alibaba Qwen / DashScope Model Studio", padding=12)
+        info_qwen.pack(fill="x")
+
+        ttk.Label(
+            info_qwen,
+            text="• Qwen3.8-Max: Modelo flagship de 2.4T parâmetros da Alibaba com excelência em síntese, raciocínio e codificação.\n"
+                 "• Endpoint Oficial OpenAI-Compatible: Permite integração direta com autenticação Bearer Token.\n"
+                 "• Rotação de Chaves: Adicione múltiplas chaves de API DashScope para alternância automática de cota.",
+            font=("Segoe UI", 9),
+            foreground="#333333"
+        ).pack(anchor="w", pady=(0, 8))
+
+        btn_qwen_box = ttk.Frame(info_qwen)
+        btn_qwen_box.pack(anchor="w")
+        ttk.Button(
+            btn_qwen_box,
+            text="🌐 Obter Chave de API (Alibaba Model Studio)",
+            style="Secondary.TButton",
+            command=lambda: webbrowser.open("https://www.alibabacloud.com/help/en/model-studio/developer-reference/get-api-key")
+        ).pack(side="left", padx=(0, 6))
+        ttk.Button(
+            btn_qwen_box,
+            text="🌐 Blog Oficial Qwen 3.8",
+            style="Secondary.TButton",
+            command=lambda: webbrowser.open("https://qwen.ai/blog?id=qwen3.8")
+        ).pack(side="left")
+
+        # 3C. Local Bonsai 1-bit / OpenAI-Compatible Config Card
         self.frame_local_config = ttk.Frame(self.provider_settings_container)
+
         
         local_card = ttk.LabelFrame(self.frame_local_config, text="Configuração do Servidor Local Bonsai (1-bit / 1.58-bit)", padding=15)
         local_card.pack(fill="x", pady=(0, 12))
@@ -5012,9 +5145,15 @@ class SystematicReviewApp(tk.Tk):
         if getattr(sys, 'frozen', False):
             # When running as PyInstaller exe, save config next to the executable
             base_dir = os.path.dirname(sys.executable)
-        else:
-            base_dir = os.path.dirname(os.path.abspath(__file__))
-        return os.path.join(base_dir, "config_gemini.json")
+            return os.path.join(base_dir, "config_gemini.json")
+        app_dir = os.path.dirname(os.path.abspath(__file__))
+        app_config = os.path.join(app_dir, "config_gemini.json")
+        root_config = os.path.join(os.path.abspath(os.path.join(app_dir, "..")), "config_gemini.json")
+        if os.path.exists(app_config):
+            return app_config
+        if os.path.exists(root_config):
+            return root_config
+        return app_config
 
     def load_gemini_config(self):
         path = self.get_gemini_config_path()
@@ -5039,6 +5178,15 @@ class SystematicReviewApp(tk.Tk):
                         self.gemini_api_keys = [data["api_key"].strip()]
                     if "model" in data and data["model"]:
                         self.gemini_model.set(data["model"])
+                    # Support Alibaba Qwen / DashScope
+                    if "qwen_api_keys" in data and isinstance(data["qwen_api_keys"], list):
+                        self.qwen_api_keys = [k for k in data["qwen_api_keys"] if k and k.strip()]
+                    elif "qwen_api_key" in data and data["qwen_api_key"]:
+                        self.qwen_api_keys = [data["qwen_api_key"].strip()]
+                    if "qwen_base_url" in data and data["qwen_base_url"]:
+                        self.qwen_base_url.set(str(data["qwen_base_url"]))
+                    if "qwen_model" in data and data["qwen_model"]:
+                        self.qwen_model.set(str(data["qwen_model"]))
             except Exception as e:
                 logging.warning(f"Erro ao carregar config_gemini.json: {e}")
 
@@ -5050,29 +5198,55 @@ class SystematicReviewApp(tk.Tk):
             "local_ai_url": self.local_ai_url.get().strip() or "http://localhost:8080/v1",
             "local_ai_model": self.local_ai_model.get().strip() or "Ternary-Bonsai-8B",
             "api_keys": self.gemini_api_keys.copy(),
-            "model": self.gemini_model.get().strip() or "gemini-2.5-flash"
+            "model": self.gemini_model.get().strip() or "gemini-2.5-flash",
+            "qwen_api_keys": self.qwen_api_keys.copy(),
+            "qwen_base_url": self.qwen_base_url.get().strip() or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            "qwen_model": self.qwen_model.get().strip() or "qwen3.8-max",
         }
         try:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
+
+            # Keep root synchronized if running in dev
+            if not getattr(sys, 'frozen', False):
+                app_dir = os.path.dirname(os.path.abspath(__file__))
+                root_path = os.path.join(os.path.abspath(os.path.join(app_dir, "..")), "config_gemini.json")
+                if root_path != path:
+                    try:
+                        with open(root_path, "w", encoding="utf-8") as f_root:
+                            json.dump(data, f_root, ensure_ascii=False, indent=2)
+                    except Exception:
+                        pass
+
             if show_msg:
                 status_txt = "Ativados" if self.var_ai_enabled.get() else "Desativados (Modo Manual)"
-                provider_desc = "Local Bonsai 1-bit / OpenAI-Compatible" if self.ai_provider.get() == "local" else f"Google Gemini ({len(self.gemini_api_keys)} chaves)"
+                if self.ai_provider.get() == "local":
+                    provider_desc = "Local Bonsai 1-bit / OpenAI-Compatible"
+                elif self.ai_provider.get() == "qwen":
+                    provider_desc = f"Alibaba Qwen ({len(self.qwen_api_keys)} chaves / {self.qwen_model.get()})"
+                else:
+                    provider_desc = f"Google Gemini ({len(self.gemini_api_keys)} chaves)"
+                messagebox.showinfo("Configurações Salvas", f"Configurações de IA salvas com sucesso!\n\nProvedor: {provider_desc}\nRecursos: {status_txt}")
         except Exception as e:
             if show_msg:
                 messagebox.showerror("Erro", f"Erro ao salvar configurações de IA: {e}")
 
+
     def _on_ai_provider_changed(self):
-        """Switches the UI cards between Google Gemini and Local Bonsai based on selected radiobutton."""
+        """Switches the UI cards between Google Gemini, Alibaba Qwen, and Local Bonsai based on selected radiobutton."""
         provider = self.ai_provider.get()
-        if hasattr(self, 'frame_gemini_config') and hasattr(self, 'frame_local_config'):
+        if hasattr(self, 'frame_gemini_config') and hasattr(self, 'frame_qwen_config') and hasattr(self, 'frame_local_config'):
+            self.frame_gemini_config.pack_forget()
+            self.frame_qwen_config.pack_forget()
+            self.frame_local_config.pack_forget()
             if provider == "local":
-                self.frame_gemini_config.pack_forget()
                 self.frame_local_config.pack(fill="x")
+            elif provider == "qwen":
+                self.frame_qwen_config.pack(fill="x")
             else:
-                self.frame_local_config.pack_forget()
                 self.frame_gemini_config.pack(fill="x")
         self.save_gemini_config(show_msg=False)
+
 
     def on_app_closing(self):
         """Cleanly shuts down any running background local AI server on application exit."""
@@ -5463,24 +5637,29 @@ class SystematicReviewApp(tk.Tk):
             else:
                 self.btn_gemini_t2.grid_remove()
 
-    # --- Multi API Key & Local AI helpers ---
+    # --- Multi API Key & Local / Qwen AI helpers ---
 
     def _has_gemini_keys(self):
         """Returns True if the active AI provider is ready and configured."""
         if not self.var_ai_enabled.get():
             return False
-        if self.ai_provider.get() == "local":
+        provider = self.ai_provider.get()
+        if provider == "local":
             return bool(self.local_ai_url.get().strip())
+        elif provider == "qwen":
+            return bool(self.qwen_api_keys)
         return bool(self.gemini_api_keys)
 
     def _mask_api_key(self, key):
-        """Returns a masked version of the key for display (e.g., 'AIza...vm7M')."""
+        """Returns a masked version of the key for display (e.g., 'AIza...vm7M' or 'sk-a...9f3c')."""
         if not key or len(key) < 8:
             return key or ""
         return f"{key[:4]}...{key[-4:]}"
 
+    # --- Gemini Key Helpers ---
+
     def _get_next_api_key(self):
-        """Returns the next available API key, skipping exhausted ones.
+        """Returns the next available Gemini API key, skipping exhausted ones.
         Raises ValueError if no keys are available."""
         if not self.gemini_api_keys:
             raise ValueError("Nenhuma chave de API do Gemini configurada. Adicione pelo menos uma na aba 'Configuração Geral'.")
@@ -5493,13 +5672,13 @@ class SystematicReviewApp(tk.Tk):
                 self.gemini_current_key_index = idx
                 return key
 
-        logging.warning("Todas as chaves de API foram marcadas como exauridas. Resetando marcações.")
+        logging.warning("Todas as chaves de API do Gemini foram marcadas como exauridas. Resetando marcações.")
         self.gemini_exhausted_keys.clear()
         self.gemini_current_key_index = 0
         return self.gemini_api_keys[0]
 
     def _rotate_to_next_key(self, exhausted_key):
-        """Marks a key as exhausted and rotates to the next one.
+        """Marks a Gemini key as exhausted and rotates to the next one.
         Returns True if there are still available keys, False if all exhausted."""
         self.gemini_exhausted_keys.add(exhausted_key)
         masked = self._mask_api_key(exhausted_key)
@@ -5512,13 +5691,13 @@ class SystematicReviewApp(tk.Tk):
                 if self.gemini_api_keys[idx] not in self.gemini_exhausted_keys:
                     self.gemini_current_key_index = idx
                     next_masked = self._mask_api_key(self.gemini_api_keys[idx])
-                    logging.info(f"Chave {masked} exaurida. Rotacionando para chave {next_masked} ({idx + 1}/{n}).")
+                    logging.info(f"Chave Gemini {masked} exaurida. Rotacionando para chave {next_masked} ({idx + 1}/{n}).")
                     try:
                         self.after(0, lambda: (self._update_gemini_key_status_label(), self._refresh_gemini_keys_listbox()))
                     except Exception:
                         pass
                     return True
-        logging.warning(f"Chave {masked} exaurida e nenhuma outra chave disponível ({len(self.gemini_exhausted_keys)}/{n} exauridas).")
+        logging.warning(f"Chave Gemini {masked} exaurida e nenhuma outra chave disponível ({len(self.gemini_exhausted_keys)}/{n} exauridas).")
         return False
 
     def _refresh_gemini_keys_listbox(self):
@@ -5532,7 +5711,7 @@ class SystematicReviewApp(tk.Tk):
             self.lst_gemini_keys.insert(tk.END, f"{prefix}{i + 1}. {self._mask_api_key(key)}{exhausted}")
 
     def _update_gemini_key_status_label(self):
-        """Updates the status label showing active key info."""
+        """Updates the status label showing active Gemini key info."""
         if not hasattr(self, 'lbl_gemini_key_status'):
             return
         n = len(self.gemini_api_keys)
@@ -5547,7 +5726,7 @@ class SystematicReviewApp(tk.Tk):
             self.lbl_gemini_key_status.configure(text=text, foreground="#1f497d")
 
     def _add_gemini_key(self):
-        """Adds a new API key from the entry field."""
+        """Adds a new Gemini API key from the entry field."""
         key = self.ent_new_gemini_key.get().strip()
         if not key:
             messagebox.showwarning("Aviso", "Digite uma chave de API antes de adicionar.")
@@ -5560,10 +5739,10 @@ class SystematicReviewApp(tk.Tk):
         self._refresh_gemini_keys_listbox()
         self._update_gemini_key_status_label()
         self.save_gemini_config(show_msg=False)
-        self.status_var.set(f"Chave de API adicionada ({self._mask_api_key(key)}). Total: {len(self.gemini_api_keys)}")
+        self.status_var.set(f"Chave Gemini adicionada ({self._mask_api_key(key)}). Total: {len(self.gemini_api_keys)}")
 
     def _remove_gemini_key(self):
-        """Removes the selected API key from the list."""
+        """Removes the selected Gemini API key from the list."""
         sel = self.lst_gemini_keys.curselection()
         if not sel:
             messagebox.showwarning("Aviso", "Selecione uma chave na lista para remover.")
@@ -5577,10 +5756,122 @@ class SystematicReviewApp(tk.Tk):
             self._refresh_gemini_keys_listbox()
             self._update_gemini_key_status_label()
             self.save_gemini_config(show_msg=False)
-            self.status_var.set(f"Chave de API removida ({self._mask_api_key(removed)}). Total: {len(self.gemini_api_keys)}")
+            self.status_var.set(f"Chave Gemini removida ({self._mask_api_key(removed)}). Total: {len(self.gemini_api_keys)}")
+
+    # --- Qwen / DashScope Key Helpers ---
+
+    def _on_qwen_region_selected(self, event=None):
+        """Sets the Qwen base URL entry according to the selected region preset."""
+        preset = self.qwen_region_preset.get()
+        if "dashscope-intl" in preset:
+            self.qwen_base_url.set("https://dashscope-intl.aliyuncs.com/compatible-mode/v1")
+        elif "dashscope-us" in preset:
+            self.qwen_base_url.set("https://dashscope-us.aliyuncs.com/compatible-mode/v1")
+        elif "dashscope.aliyuncs" in preset:
+            self.qwen_base_url.set("https://dashscope.aliyuncs.com/compatible-mode/v1")
+        elif "openrouter" in preset.lower():
+            self.qwen_base_url.set("https://openrouter.ai/api/v1")
+
+    def _refresh_qwen_keys_listbox(self):
+        """Refreshes the Qwen keys listbox display."""
+        if not hasattr(self, 'lst_qwen_keys'):
+            return
+        self.lst_qwen_keys.delete(0, tk.END)
+        for i, key in enumerate(self.qwen_api_keys):
+            prefix = "▶ " if i == self.qwen_current_key_index else "   "
+            exhausted = " [EXAURIDA]" if key in self.qwen_exhausted_keys else ""
+            self.lst_qwen_keys.insert(tk.END, f"{prefix}{i + 1}. {self._mask_api_key(key)}{exhausted}")
+
+    def _update_qwen_key_status_label(self):
+        """Updates the status label showing active Qwen key info."""
+        if not hasattr(self, 'lbl_qwen_key_status'):
+            return
+        n = len(self.qwen_api_keys)
+        if n == 0:
+            self.lbl_qwen_key_status.configure(text="Nenhuma chave configurada", foreground="#cc0000")
+        else:
+            exhausted = len(self.qwen_exhausted_keys)
+            active_idx = self.qwen_current_key_index % n if n > 0 else 0
+            text = f"Chave ativa: {active_idx + 1}/{n}"
+            if exhausted > 0:
+                text += f"  •  {exhausted} exaurida(s)"
+            self.lbl_qwen_key_status.configure(text=text, foreground="#1f497d")
+
+    def _add_qwen_key(self):
+        """Adds a new Qwen/DashScope API key from the entry field."""
+        key = self.ent_new_qwen_key.get().strip()
+        if not key:
+            messagebox.showwarning("Aviso", "Digite uma chave de API antes de adicionar.")
+            return
+        if key in self.qwen_api_keys:
+            messagebox.showwarning("Duplicada", f"Esta chave já está na lista: {self._mask_api_key(key)}")
+            return
+        self.qwen_api_keys.append(key)
+        self.ent_new_qwen_key.delete(0, tk.END)
+        self._refresh_qwen_keys_listbox()
+        self._update_qwen_key_status_label()
+        self.save_gemini_config(show_msg=False)
+        self.status_var.set(f"Chave DashScope adicionada ({self._mask_api_key(key)}). Total: {len(self.qwen_api_keys)}")
+
+    def _remove_qwen_key(self):
+        """Removes the selected Qwen API key from the list."""
+        sel = self.lst_qwen_keys.curselection()
+        if not sel:
+            messagebox.showwarning("Aviso", "Selecione uma chave na lista para remover.")
+            return
+        idx = sel[0]
+        if idx < len(self.qwen_api_keys):
+            removed = self.qwen_api_keys.pop(idx)
+            self.qwen_exhausted_keys.discard(removed)
+            if self.qwen_current_key_index >= len(self.qwen_api_keys):
+                self.qwen_current_key_index = 0
+            self._refresh_qwen_keys_listbox()
+            self._update_qwen_key_status_label()
+            self.save_gemini_config(show_msg=False)
+            self.status_var.set(f"Chave DashScope removida ({self._mask_api_key(removed)}). Total: {len(self.qwen_api_keys)}")
+
+    def _get_next_qwen_api_key(self):
+        """Returns the next available Qwen API key, skipping exhausted ones."""
+        if not self.qwen_api_keys:
+            raise ValueError("Nenhuma chave de API do Qwen/DashScope configurada. Adicione pelo menos uma na aba 'Configuração Geral'.")
+
+        n = len(self.qwen_api_keys)
+        for attempt in range(n):
+            idx = (self.qwen_current_key_index + attempt) % n
+            key = self.qwen_api_keys[idx]
+            if key not in self.qwen_exhausted_keys:
+                self.qwen_current_key_index = idx
+                return key
+
+        logging.warning("Todas as chaves de API do Qwen foram marcadas como exauridas. Resetando marcações.")
+        self.qwen_exhausted_keys.clear()
+        self.qwen_current_key_index = 0
+        return self.qwen_api_keys[0]
+
+    def _rotate_to_next_qwen_key(self, exhausted_key):
+        """Marks a Qwen key as exhausted and rotates to the next one."""
+        self.qwen_exhausted_keys.add(exhausted_key)
+        masked = self._mask_api_key(exhausted_key)
+        n = len(self.qwen_api_keys)
+        available = [k for k in self.qwen_api_keys if k not in self.qwen_exhausted_keys]
+
+        if available:
+            for attempt in range(n):
+                idx = (self.qwen_current_key_index + 1 + attempt) % n
+                if self.qwen_api_keys[idx] not in self.qwen_exhausted_keys:
+                    self.qwen_current_key_index = idx
+                    next_masked = self._mask_api_key(self.qwen_api_keys[idx])
+                    logging.info(f"Chave Qwen {masked} exaurida. Rotacionando para chave {next_masked} ({idx + 1}/{n}).")
+                    try:
+                        self.after(0, lambda: (self._update_qwen_key_status_label(), self._refresh_qwen_keys_listbox()))
+                    except Exception:
+                        pass
+                    return True
+        logging.warning(f"Chave Qwen {masked} exaurida e nenhuma outra chave disponível ({len(self.qwen_exhausted_keys)}/{n} exauridas).")
+        return False
 
     def test_gemini_connection(self):
-        """Tests connection with the currently active AI provider (Gemini or Local Bonsai)."""
+        """Tests connection with the currently active AI provider (Gemini, Qwen, or Local Bonsai)."""
         provider = self.ai_provider.get()
 
         if provider == "local":
@@ -5616,6 +5907,40 @@ class SystematicReviewApp(tk.Tk):
             threading.Thread(target=local_worker, daemon=True).start()
             return
 
+        if provider == "qwen":
+            if not self.qwen_api_keys:
+                messagebox.showwarning("Aviso", "Adicione pelo menos uma chave de API DashScope do Qwen antes de testar.")
+                return
+            self.status_var.set(f"Testando conexão com Alibaba Qwen ({self.qwen_model.get()})...")
+
+            def qwen_worker():
+                try:
+                    res = self.call_gemini_api('Responda em formato JSON exclusivamente: {"status": "ok", "mensagem": "Conexão Qwen bem sucedida"}')
+                    def ok():
+                        self.save_gemini_config(show_msg=False)
+                        if res:
+                            active_key = self._mask_api_key(self.qwen_api_keys[self.qwen_current_key_index % len(self.qwen_api_keys)])
+                            self.status_var.set(f"Conexão com Alibaba Qwen ({self.qwen_model.get()}) estabelecida!")
+                            messagebox.showinfo(
+                                "Sucesso",
+                                f"Conexão com o Alibaba Qwen ({self.qwen_model.get()}) realizada com sucesso!\n"
+                                f"Chave usada: {active_key}\n"
+                                f"Endpoint: {self.qwen_base_url.get()}\n\n"
+                                f"Resposta: {str(res)[:100]}"
+                            )
+                        else:
+                            self.status_var.set("Falha na resposta do Qwen.")
+                            messagebox.showerror("Erro de Conexão", f"A API do Qwen ({self.qwen_model.get()}) não retornou uma resposta válida.")
+                    self.after(0, ok)
+                except Exception as e:
+                    def err(msg=str(e)):
+                        self.status_var.set("Falha na conexão com o Qwen.")
+                        messagebox.showerror("Erro de Conexão", f"Não foi possível conectar à API do Alibaba Qwen:\n\n{msg}")
+                    self.after(0, err)
+
+            threading.Thread(target=qwen_worker, daemon=True).start()
+            return
+
         if not self._has_gemini_keys():
             messagebox.showwarning("Aviso", "Adicione pelo menos uma chave de API do Gemini antes de testar.")
             return
@@ -5643,10 +5968,12 @@ class SystematicReviewApp(tk.Tk):
         threading.Thread(target=worker, daemon=True).start()
 
     def call_gemini_api(self, prompt_text, system_instruction=None):
-        """Unified AI API call method supporting both Google Gemini and Local Bonsai / OpenAI-Compatible servers."""
+        """Unified AI API call method supporting Google Gemini, Alibaba Qwen (DashScope), and Local Bonsai / OpenAI-Compatible servers."""
         if not self._has_gemini_keys():
             if self.ai_provider.get() == "local":
                 raise ValueError("Servidor local não configurado. Defina a URL do endpoint na aba 'Configuração Geral'.")
+            elif self.ai_provider.get() == "qwen":
+                raise ValueError("Nenhuma chave de API do Qwen/DashScope configurada. Adicione pelo menos uma na aba de IA.")
             raise ValueError("Nenhuma chave de API do Gemini configurada. Adicione pelo menos uma na aba 'Configuração Geral'.")
 
         prompt_text = sanitize_text(prompt_text)
@@ -5728,9 +6055,94 @@ class SystematicReviewApp(tk.Tk):
                 raise ValueError(f"Resposta em formato inesperado do servidor local: {data}")
 
         # -------------------------------------------------------------
-        # Modo 2: Provedor Google Gemini (Nuvem com Rotação de Chaves)
+        # Modo 2: Provedor Alibaba Qwen (DashScope / OpenAI-Compatible Cloud)
+        # -------------------------------------------------------------
+        if self.ai_provider.get() == "qwen":
+            base_url = self.qwen_base_url.get().strip().rstrip("/") or "https://dashscope-intl.aliyuncs.com/compatible-mode/v1"
+            endpoint = f"{base_url}/chat/completions"
+            user_model = self.qwen_model.get().strip() or "qwen3.8-max"
+
+            candidate_models = [user_model]
+            for fallback in ["qwen3.8-max", "qwen-plus", "qwen-turbo", "qwen-max", "qwen-2.5-72b-instruct"]:
+                if fallback not in candidate_models:
+                    candidate_models.append(fallback)
+
+            keys_tried = 0
+            max_key_attempts = len(self.qwen_api_keys)
+            last_error = None
+
+            while keys_tried < max_key_attempts:
+                api_key = self._get_next_qwen_api_key()
+                keys_tried += 1
+
+                for model in candidate_models:
+                    headers = {
+                        "Authorization": f"Bearer {api_key}",
+                        "Content-Type": "application/json",
+                    }
+                    messages = []
+                    if system_instruction:
+                        messages.append({"role": "system", "content": system_instruction})
+                    messages.append({"role": "user", "content": prompt_text})
+
+                    payload = {
+                        "model": model,
+                        "messages": messages,
+                        "temperature": 0.1,
+                        "max_tokens": 4096,
+                        "response_format": {"type": "json_object"}
+                    }
+
+                    try:
+                        resp = requests.post(endpoint, json=payload, headers=headers, timeout=300)
+                        if resp.status_code == 200:
+                            data = resp.json()
+                            try:
+                                text = data["choices"][0]["message"]["content"]
+                                if text:
+                                    return text
+                            except (KeyError, IndexError):
+                                pass
+                        elif resp.status_code == 429 or "RESOURCE_EXHAUSTED" in resp.text or "quota_exceeded" in resp.text.lower() or "rate_limit" in resp.text.lower():
+                            has_more = self._rotate_to_next_qwen_key(api_key)
+                            if has_more:
+                                logging.info(f"Chave Qwen {self._mask_api_key(api_key)} exaurida (429). Tentando próxima chave...")
+                                break
+                            else:
+                                raise RuntimeError(
+                                    f"Todas as {len(self.qwen_api_keys)} chaves de API do Qwen atingiram o limite de cota (429 - Rate Limit / Quota Exceeded).\n\n"
+                                    "Aguarde alguns instantes ou adicione mais chaves na aba de Configurações de IA."
+                                )
+                        elif resp.status_code in (503, 502, 504) or "UNAVAILABLE" in resp.text:
+                            logging.warning(f"Modelo Qwen '{model}' temporariamente indisponível ({resp.status_code}), tentando fallback...")
+                            last_error = f"Qwen indisponível ({resp.status_code})"
+                            continue
+                        elif resp.status_code != 200 and "response_format" in resp.text:
+                            # Fallback sem response_format
+                            payload.pop("response_format", None)
+                            resp = requests.post(endpoint, json=payload, headers=headers, timeout=300)
+                            if resp.status_code == 200:
+                                data = resp.json()
+                                text = data["choices"][0]["message"]["content"]
+                                if text:
+                                    return text
+                            last_error = f"Erro na API Qwen ({resp.status_code}): {resp.text}"
+                        else:
+                            last_error = f"Erro na API Qwen ({resp.status_code}): {resp.text}"
+                    except RuntimeError:
+                        raise
+                    except Exception as ex:
+                        last_error = str(ex)
+
+            if last_error:
+                raise RuntimeError(f"Falha em todas as tentativas da API Qwen: {last_error}")
+            raise RuntimeError("Todas as tentativas de chamada ao Qwen falharam.")
+
+        # -------------------------------------------------------------
+        # Modo 3: Provedor Google Gemini (Nuvem com Rotação de Chaves)
         # -------------------------------------------------------------
         user_model = self.gemini_model.get().strip() or "gemini-2.5-flash"
+
 
         # Build candidate models list (try user's configured model first, then standard fallbacks)
         candidate_models = [user_model]
