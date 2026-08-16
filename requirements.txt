@@ -1,0 +1,44 @@
+# RSAC — dependências de execução (config_app/main.py + src/)
+#
+# Instale com:
+#   pip install -r requirements.txt
+#
+# Cobre a GUI e os coletores SciELO, OpenAlex, PubMed e Scopus. O coletor
+# BDTD é opcional e instalado à parte (ver abaixo) porque seu pacote externo
+# fixa `pandas==2.0.3`, incompatível com o numpy 2.x usado aqui — instalá-lo
+# junto quebraria todo o app em runtime com
+# "ValueError: numpy.dtype size changed, may indicate binary incompatibility".
+# config_app/main.py já trata a ausência do BDTD graciosamente (a aba fica
+# indisponível em vez de travar a aplicação).
+#
+# Cada harvester também mantém seu próprio requirements.txt (bdtd_harvester/,
+# scielo_harvester/, openalex_harvester/, pubmed_harvester/, scopus_harvester/)
+# para quem quiser rodá-lo isoladamente via linha de comando.
+
+pandas>=2.2.0
+requests>=2.31.0
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
+openpyxl>=3.1.0
+pypdf>=4.0.0
+
+# Valida os JSONs de configuração dos 5 harvesters (config_app/core/config_schemas.py).
+# Cada harvester importa isso sob try/except e cai para leitura bruta de JSON
+# se pydantic não estiver instalado — mas sem ele você perde as mensagens de
+# erro específicas quando um config está malformado.
+pydantic>=2.0.0
+
+# Fallback opcional do provedor Google Gemini (a via primária é REST puro
+# via requests; sem este pacote o app funciona normalmente, só perde o
+# fallback via SDK). Instale se quiser o fallback ativo.
+google-genai>=1.0.0
+
+# Drag-and-drop de arquivos na GUI — só existe para Windows.
+windnd; sys_platform == "win32"
+
+# ── Coletor BDTD (opcional) ────────────────────────────────────────────
+# Instale à parte, SEM as dependências transitivas dele, para não deixar o
+# pip reescrever pandas/numpy para versões antigas incompatíveis:
+#
+#   pip install --no-deps git+https://github.com/AcademicAI/bdtd-scraper.git
+#   pip install "Levenshtein==0.21.1"

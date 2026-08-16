@@ -5,7 +5,8 @@ ConfiguradorRevisao.spec — PyInstaller build specification for RSAC.
 Produces a single-file Windows executable that bundles:
 - The Tkinter GUI (config_app/main.py)
 - All 5 harvesters (BDTD, SciELO, OpenAlex, PubMed, Scopus)
-- Clean Architecture layers (src/)
+- The support library in src/ (theme, typography, AI response parser,
+  local AI server manager, LRU cache — see src/__init__.py)
 - Embedded fonts (assets/fonts/)
 - All Python dependencies (pandas, requests, pypdf, bs4, openpyxl, etc.)
 """
@@ -49,64 +50,22 @@ a = Analysis(
         'config_app.utils.path_resolver',
         'config_app.utils.platform_compat',
         'config_app.core',
+        # Importado lazily (dentro de função) por dentro de cada um dos 5
+        # harvesters — a análise estática do PyInstaller não enxerga esses
+        # imports condicionais, por isso precisa estar aqui explicitamente.
         'config_app.core.config_schemas',
-        # ── Clean Architecture (src/) ───────────────────────────────
+        'pydantic',
+        # ── src/ support library (ver src/__init__.py) ───────────────
         'src',
-        'src.core',
-        'src.core.domain',
-        'src.core.domain.entities',
-        'src.core.domain.events',
-        'src.core.domain.exceptions',
-        'src.core.domain.schemas',
-        'src.core.commands',
-        'src.core.commands.base_command',
-        'src.core.ports',
-        'src.core.ports.ai_client',
-        'src.core.ports.repositories',
-        'src.core.services',
-        'src.core.services.harvest_orchestrator',
-        'src.core.services.screening_service',
-        'src.core.services.extraction_service',
-        'src.app',
-        'src.app.application',
-        'src.app.container',
         'src.infrastructure',
         'src.infrastructure.ai',
         'src.infrastructure.ai.response_parser',
-        'src.infrastructure.ai.gemini_client',
-        'src.infrastructure.ai.qwen_client',
-        'src.infrastructure.ai.local_ai_client',
         'src.infrastructure.ai.local_server_manager',
-        'src.infrastructure.logging',
-        'src.infrastructure.logging.structured_logger',
-        'src.infrastructure.persistence',
-        'src.infrastructure.persistence.json_project_repo',
-        'src.infrastructure.persistence.filesystem_pdf_repo',
         'src.infrastructure.utils',
         'src.infrastructure.utils.lru_cache',
-        'src.infrastructure.utils.text_sanitizer',
-        'src.infrastructure.utils.event_bus',
         'src.presentation',
         'src.presentation.theme',
         'src.presentation.typography',
-        'src.presentation.app_window',
-        'src.presentation.viewmodels',
-        'src.presentation.viewmodels.base_viewmodel',
-        'src.presentation.viewmodels.protocol_vm',
-        'src.presentation.viewmodels.screening_vm',
-        'src.presentation.viewmodels.extraction_vm',
-        'src.presentation.views',
-        'src.presentation.views.protocol_view',
-        'src.presentation.views.screening_view',
-        'src.presentation.views.extraction_view',
-        'src.presentation.widgets',
-        'src.presentation.widgets.paper_card',
-        'src.presentation.widgets.status_bar',
-        'src.presentation.widgets.card',
-        'src.presentation.widgets.button',
-        'src.presentation.widgets.badge',
-        'src.presentation.widgets.input',
-        'src.presentation.widgets.progress',
         # ── Third-party dynamic imports ─────────────────────────────
         'windnd',
         'openpyxl',
@@ -115,6 +74,11 @@ a = Analysis(
         'pypdf',
         'pandas',
         'pandas.io.formats.excel',
+        # Fallback opcional do call_gemini_api (SDK google-genai); a via
+        # primária é REST puro via requests, então a ausência do pacote
+        # não impede o build — mas se estiver instalado, precisa ser
+        # descoberto explicitamente pois é importado dentro de um try/except.
+        'google.genai',
     ],
     hookspath=[],
     hooksconfig={},

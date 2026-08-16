@@ -6,6 +6,12 @@ A planilha de saída é **100% compatível** com as planilhas geradas pelos harv
 
 ---
 
+## Instalação
+
+```bash
+pip install -r requirements.txt
+```
+
 ## Como Usar
 
 ### 1. Via Linha de Comando (CLI)
