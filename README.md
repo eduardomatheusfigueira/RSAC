@@ -1,5 +1,13 @@
 # RSAC - Revisão Sistemática Assistida por Computador
 
+> **Status: versão 1 (V1), congelada.** Esta é a aplicação desktop Tkinter original do
+> RSAC — estável, funcional e mantida apenas para correções pontuais. O desenvolvimento
+> ativo de novas funcionalidades acontece no
+> [**RSAC V2**](https://github.com/eduardomatheusfigueira/RSACV2) (FastAPI + Electron/React),
+> que reaproveita a mesma lógica de coleta e triagem numa arquitetura mais robusta. Use a
+> V1 se você já depende dela ou prefere um executável único sem instalar Node.js; para
+> projetos novos, prefira a V2.
+
 O **RSAC (Revisão Sistemática Assistida por Computador)** é uma plataforma desktop e de linha de comando integrada para automação end-to-end de Revisões Sistemáticas da Literatura (SLR - *Systematic Literature Review*) e Mapeamentos Sistemáticos da Literatura.
 
 O sistema orienta o pesquisador desde a definição rigorosa do protocolo metodológico (com suporte de Inteligência Artificial), passando pela coleta automatizada em múltiplas bases acadêmicas, deduplicação, triagem de títulos e resumos, até a leitura e extração automatizada de dados a partir dos PDFs integrais dos estudos elegíveis.
@@ -15,7 +23,7 @@ O sistema orienta o pesquisador desde a definição rigorosa do protocolo metodo
 - [Instalação](#instalação)
 - [Guia de Uso](#guia-de-uso)
   - [1. Inicialização do Sistema](#1-inicialização-do-sistema)
-  - [2. Configuração da API do Gemini AI](#2-configuração-da-api-do-gemini-ai)
+  - [2. Configuração de Inteligência Artificial (Gemini, Qwen ou Local)](#2-configuração-de-inteligência-artificial-gemini-qwen-38-ou-local-bonsai)
   - [3. Definição do Protocolo Metodológico](#3-definição-do-protocolo-metodológico)
   - [4. Coleta Automatizada nas Bases (Harvesters)](#4-coleta-automatizada-nas-bases-harvesters)
   - [5. Triagem de Trabalhos (Fase 1: Título e Resumo)](#5-triagem-de-trabalhos-fase-1-título-e-resumo)
@@ -32,7 +40,7 @@ A condução de revisões sistemáticas exige rigor metodológico, reprodutibili
 
 O RSAC integra em uma única solução:
 1. **Modelos Metodológicos Padronizados**: Implementação direta das diretrizes PRISMA-P, Campbell, CEE/ROSES, EBSE/Kitchenham, Methodi Ordinatio e Umbrella Reviews.
-2. **Assistente de Pesquisa Metodológico**: Integração com LLMs (Google Gemini) atuando com perfil de pesquisador sênior para geração automatizada de estratégias de busca booleanas puras, critérios de inclusão/exclusão e questões de extração de dados.
+2. **Assistente de Pesquisa Metodológico**: Integração com LLMs (Google Gemini, Alibaba Qwen/DashScope ou modelos locais via llama.cpp) atuando com perfil de pesquisador sênior para geração automatizada de estratégias de busca booleanas puras, critérios de inclusão/exclusão e questões de extração de dados.
 3. **Coletores Multibase (Harvesters)**: Módulos de extração automática para BDTD, SciELO, OpenAlex, PubMed e Scopus.
 4. **Pipeline Integrado de Processamento de PDFs**: Download de artigos e extração automatizada de dados diretamente dos arquivos de texto integral.
 
@@ -61,9 +69,9 @@ O RSAC integra em uma única solução:
 
 ## Requisitos do Sistema
 
-- **Python**: Versão 3.8 ou superior (Recomendado Python 3.10+).
-- **Sistema Operacional**: Windows 10/11, Linux ou macOS.
-- **Credencial de API**: Chave de API do Google Gemini (configurada localmente).
+- **Python**: Versão 3.10 ou superior.
+- **Sistema Operacional**: Windows 10/11, Linux ou macOS (o executável pré-compilado via PyInstaller é Windows-only; em Linux/macOS rode a partir do código-fonte).
+- **Provedor de IA**: opcional. Uma chave de API (Google Gemini ou Alibaba Qwen/DashScope) **ou** um modelo local via llama.cpp — ver [Configuração de Inteligência Artificial](#2-configuração-de-inteligência-artificial-gemini-qwen-38-ou-local-bonsai).
 
 ---
 
@@ -93,7 +101,27 @@ source venv/bin/activate
 ### 3. Instalar Dependências
 
 ```bash
-pip install -r config_app/requirements.txt
+pip install -r requirements.txt
+```
+
+Isso cobre a interface gráfica e os coletores SciELO, OpenAlex, PubMed e Scopus.
+
+**Opcional — coletor BDTD**: o pacote externo que ele usa (`bdtd-scraper`) fixa
+uma versão antiga de `pandas` que conflita com o restante do app, então é
+instalado à parte, sem suas dependências transitivas:
+
+```bash
+pip install --no-deps git+https://github.com/AcademicAI/bdtd-scraper.git
+pip install "Levenshtein==0.21.1"
+```
+
+Sem esse passo o RSAC funciona normalmente — a aba do BDTD apenas fica indisponível.
+
+Para desenvolvimento (rodar a suíte de testes):
+
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
 ---
@@ -127,24 +155,22 @@ O **Qwen 3.8-Max** da Alibaba Cloud (2.4T parâmetros) oferece excelência em ra
 4. Selecione o modelo desejado (ex: `gemini-2.5-flash` ou `gemini-3.6-flash`).
 5. Clique em **Salvar Configurações de IA** e execute o **Testar Conexão com IA**.
 
-#### Opção C: Modelos Locais Ternary Bonsai 1-bit / OpenAI-Compatible (100% Gratuito e Offline)
-Os modelos **Ternary Bonsai** da **PrismML** ([Ternary-Bonsai-8B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-8B-gguf) e [Ternary-Bonsai-4B-gguf](https://huggingface.co/prism-ml/Ternary-Bonsai-4B-gguf)) utilizam quantização ternária de $1.58$ bits, permitindo rodar em computadores comuns com baixíssimo consumo de memória:
-- **Bonsai 4B**: consome apenas **~1.2 GB de RAM/VRAM** (ideal para máquinas leves).
-- **Bonsai 8B**: consome apenas **~2.2 GB de RAM/VRAM** (maior rigor analítico).
+#### Opção C: Modelos Locais via llama.cpp / OpenAI-Compatible (100% Gratuito e Offline)
+O RSAC roda modelos GGUF localmente através de um servidor OpenAI-compatible (`llama-server` ou `llama-cpp-python[server]`) na porta `8080`. Três atalhos prontos baixam e sobem o servidor automaticamente:
 
-1. Baixe os modelos executando o script:
-   ```bash
-   python scripts/download_bonsai_models.py
-   ```
-2. Inicie o servidor local na porta 8080:
-   ```bat
-   Iniciar_Servidor_Bonsai.bat
-   ```
-3. No RSAC:
-   - Selecione **Local Bonsai 1-bit / OpenAI-Compatible**.
-   - Defina o endpoint: `http://localhost:8080/v1`
-   - Escolha o modelo `Ternary-Bonsai-8B` ou `Ternary-Bonsai-4B`.
-   - Clique em **Testar Conexão com IA**.
+| Modelo | Atalho | RAM/VRAM aproximada |
+|---|---|---|
+| **Ternary Bonsai 4B/8B** (PrismML, quantização ternária 1.58-bit) | `Iniciar_Servidor_Bonsai.bat` → `python scripts/download_bonsai_models.py` | ~1.2 GB (4B) / ~2.2 GB (8B) |
+| **Alibaba Qwen 3.5 9B** (Q4_K_M) | `Iniciar_Servidor_Qwen3.5.bat` → `python scripts/download_qwen35_model.py` | ~5.7 GB de download |
+| **Alibaba Qwen 3.5 27B** (Q4_K_M, offload VRAM+RAM) | `Iniciar_Servidor_Qwen3.5_27B.bat` → `python scripts/download_qwen35_27b_model.py` | ~16.7 GB de download, requer offload híbrido GPU/RAM |
+
+Cada `.bat` oferece baixar o modelo automaticamente na primeira execução (com retomada de download interrompido). Modelos adicionais menores (Llama-3.2-3B, Qwen-2.5-3B, DeepSeek-R1-1.5B, Phi-3.5-Mini) podem ser obtidos via `python scripts/download_top3_models.py` ou pelo botão de download de 1 clique na aba **Configurações de IA** do próprio RSAC.
+
+No RSAC, depois de subir o servidor:
+- Selecione o provedor **Local (OpenAI-Compatible)**.
+- Defina o endpoint: `http://localhost:8080/v1`
+- Escolha o modelo correspondente ao que foi baixado.
+- Clique em **Testar Conexão com IA**.
 
 ### 3. Definição do Protocolo Metodológico
 
@@ -182,33 +208,44 @@ Os modelos **Ternary Bonsai** da **PrismML** ([Ternary-Bonsai-8B-gguf](https://h
 
 ```text
 RSAC/
-├── config_app/                  # Interface Gráfica e Núcleo do Sistema (Tkinter)
-│   ├── main.py                  # Código-fonte principal da aplicação
-│   ├── core/                    # Eschemas de validação de configuração
-│   └── utils/                   # Resolução de caminhos e compatibilidade DPI
-├── src/                         # Camadas de arquitetura (Clean Architecture)
-│   ├── core/                    # Entidades de domínio, serviços e comandos
-│   ├── infrastructure/          # Parsers Gemini, cache LRU, sanitização de texto
-│   └── presentation/            # Sistema de temas, tipografia e componentes visuais
-├── assets/                      # Recursos de estilo e fontes embarcadas (TTF)
-├── bdtd_harvester/              # Coletor BDTD (Teses e Dissertações)
+├── config_app/                  # Aplicação principal (Tkinter) — toda a lógica de negócio
+│   ├── main.py                  # Código-fonte da GUI e orquestração (arquivo único, ~8k linhas)
+│   ├── core/                    # Validação Pydantic dos JSONs de configuração dos harvesters
+│   └── utils/                   # Resolução de caminhos (PyInstaller-aware) e compatibilidade DPI
+├── src/                         # Biblioteca de suporte importada por config_app/main.py
+│   ├── infrastructure/ai/       # Parser de respostas JSON de IA + gerenciador de servidor local
+│   ├── infrastructure/utils/    # Cache LRU
+│   └── presentation/            # Tema visual e registro de fontes embarcadas
+├── assets/                      # Ícones e fontes TTF embarcadas (usadas por src/presentation)
+├── bdtd_harvester/              # Coletor BDTD (Teses e Dissertações) — também roda standalone via CLI
 ├── scielo_harvester/            # Coletor SciELO (Artigos Científicos)
 ├── openalex_harvester/          # Coletor OpenAlex (Base Acadêmica Global)
 ├── pubmed_harvester/            # Coletor PubMed (Literatura Biomédica)
 ├── scopus_harvester/            # Coletor Scopus (Elsevier API)
-├── tests/                       # Suíte completa de testes automatizados (pytest)
+├── scripts/                     # Downloaders de modelos de IA locais (GGUF)
+├── tests/                       # Suíte de testes automatizados (pytest) — só código realmente usado
+├── requirements.txt             # Dependências da aplicação única
+├── requirements-dev.txt         # Dependências extras para desenvolvimento (pytest)
 ├── ConfiguradorRevisao.spec     # Especificação PyInstaller para build em .exe único
 ├── build.bat                    # Script de compilação automatizada do executável
 ├── Iniciar_Configurador.bat     # Atalho de execução via Python
+├── Iniciar_Servidor_Bonsai.bat  # Sobe o servidor local de IA (Ternary Bonsai)
+├── Iniciar_Servidor_Qwen3.5.bat # Sobe o servidor local de IA (Qwen 3.5 9B)
+├── Iniciar_Servidor_Qwen3.5_27B.bat # Sobe o servidor local de IA (Qwen 3.5 27B, offload)
 └── README.md                    # Documentação técnica do sistema
 ```
+
+> `config_app/main.py` é o coração da aplicação: interface, lógica de triagem/extração e
+> chamadas de IA vivem no mesmo arquivo. `src/` não é uma segunda camada de arquitetura —
+> é só a biblioteca de apoio que esse arquivo importa (ver `src/__init__.py`).
 
 ---
 
 ## Segurança e Privacidade
 
-- **Armazenamento Local de Credenciais**: A chave de API do Gemini é armazenada exclusivamente em arquivo local (`config_gemini.json`), o qual é ignorado por padrão no controle de versão.
-- **Integridade dos Dados**: O processamento de dados e os arquivos da pesquisa são mantidos no ambiente local do usuário.
+- **Armazenamento Local de Credenciais**: as chaves de API (Gemini, Qwen/DashScope) e demais preferências de IA são armazenadas exclusivamente em arquivo local (`config_gemini.json`, apesar do nome — é o arquivo único de configuração de IA, herdado de quando só existia o Gemini), o qual é ignorado por padrão no controle de versão.
+- **Modo 100% Offline**: usando um provedor local (Bonsai, Qwen 3.5 via llama.cpp), nenhuma chamada de rede a serviços de IA em nuvem é feita — apenas aos harvesters, que já são públicos.
+- **Integridade dos Dados**: o processamento de dados e os arquivos da pesquisa são mantidos no ambiente local do usuário.
 
 ---
 

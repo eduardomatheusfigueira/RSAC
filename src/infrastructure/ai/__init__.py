@@ -1,17 +1,12 @@
 """
-Módulo de infraestrutura de Inteligência Artificial (Cliente Gemini e Parser de Resposta).
+Módulo de infraestrutura de Inteligência Artificial.
+
+Contém apenas os utilitários efetivamente usados por config_app/main.py:
+o parser de respostas JSON da IA e o gerenciador de servidores locais
+(download/execução de modelos GGUF via llama.cpp).
 """
 
 from src.infrastructure.ai.response_parser import JSONResponseParser
-from src.infrastructure.ai.gemini_client import GeminiClient
-from src.infrastructure.ai.local_ai_client import LocalAIClient
-from src.infrastructure.ai.qwen_client import (
-    QwenClient,
-    QwenKeyState,
-    DEFAULT_QWEN_BASE_URL,
-    DEFAULT_QWEN_MODEL,
-    QWEN_REGIONS,
-)
 from src.infrastructure.ai.local_server_manager import (
     LocalServerManager,
     LocalModelDownloader,
@@ -21,16 +16,8 @@ from src.infrastructure.ai.local_server_manager import (
 
 __all__ = [
     "JSONResponseParser",
-    "GeminiClient",
-    "LocalAIClient",
-    "QwenClient",
-    "QwenKeyState",
-    "DEFAULT_QWEN_BASE_URL",
-    "DEFAULT_QWEN_MODEL",
-    "QWEN_REGIONS",
     "LocalServerManager",
     "LocalModelDownloader",
     "LocalServerDownloader",
     "MODELS_INFO",
 ]
-
