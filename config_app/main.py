@@ -245,6 +245,9 @@ class SystematicReviewApp(tk.Tk):
         # Initialize protocol variables
         self.protocol_widgets = {}
         self.protocol_db_vars = {}
+        # Tracks the currently-built protocol form, to detect switch-away and
+        # to revert the combobox if the user cancels an accidental switch.
+        self._current_protocol_type = None
 
         # Initialize AI Config (Google Gemini, Alibaba Qwen/DashScope, and Local Bonsai / OpenAI-Compatible)
         self.var_ai_enabled = tk.BooleanVar(value=True)  # Global toggle for AI features
@@ -276,6 +279,10 @@ class SystematicReviewApp(tk.Tk):
         # Batch AI Loop control flags
         self.batch_t1_running = False
         self.batch_t1_cancel_requested = False
+
+        # Batch PDF download control flags
+        self.pdf_batch_running = False
+        self.pdf_batch_cancel_requested = False
 
         # Create components using grid for guaranteed footer visibility
         self.columnconfigure(0, weight=1)
@@ -678,18 +685,49 @@ class SystematicReviewApp(tk.Tk):
                 chk.pack(side="left", padx=(0, 10))
             self.protocol_widgets[field_name] = self.protocol_db_vars
 
+    def _protocol_form_has_data(self):
+        """Checks if any Entry/Text field of the currently built protocol form has user-typed content.
+
+        Combobox and database-checkbox widgets are skipped: they always carry a
+        default value/state, so they'd never read as "empty" and would trigger a
+        false-positive confirmation on every single switch.
+        """
+        for widget in self.protocol_widgets.values():
+            if isinstance(widget, ttk.Entry):
+                if widget.get().strip():
+                    return True
+            elif isinstance(widget, scrolledtext.ScrolledText):
+                if widget.get("1.0", tk.END).strip():
+                    return True
+        return False
+
     def on_protocol_type_changed(self, event=None):
         """Rebuilds the form fields based on the selected protocol type."""
         proto_type = self.cb_protocol_type.get()
+
+        # Só confirma em troca REAL feita pelo usuário no combobox (event != None);
+        # chamadas programáticas (setup inicial, carregamento de arquivo) passam
+        # event=None e não devem interromper o fluxo com um diálogo.
+        if event is not None and self._protocol_form_has_data():
+            if not messagebox.askyesno(
+                "Trocar Tipo de Protocolo",
+                f"Trocar para \"{proto_type}\" vai apagar os campos já preenchidos no formulário atual "
+                f"(\"{self._current_protocol_type}\").\n\nDeseja continuar mesmo assim?",
+            ):
+                # Reverte o combobox para o tipo anterior e não mexe no formulário.
+                if self._current_protocol_type:
+                    self.cb_protocol_type.set(self._current_protocol_type)
+                return
+
+        self._current_protocol_type = proto_type
         self.protocol_form_container.configure(text=f"Formulário do Protocolo: {proto_type}")
-        
+
         # Clear previous fields
         for child in self.protocol_form_inner_frame.winfo_children():
             child.destroy()
-            
+
         self.protocol_widgets = {}
-        
-        # 1. PRISMA-P (Saúde)
+
         # 1. PRISMA-P (Saúde)
         if proto_type == "PRISMA-P (Saúde)":
             self.add_protocol_field(self.protocol_form_inner_frame, "1. Título do Projeto (com PICO e design):", "titulo", "text", height=2)
@@ -3186,7 +3224,10 @@ class SystematicReviewApp(tk.Tk):
         self.tree_triagem.column("Ano", width=50, anchor="center")
         self.tree_triagem.column("Fonte", width=80, anchor="center")
         self.tree_triagem.column("Decisão", width=80, anchor="center")
-        
+
+        # Clique no cabeçalho ordena pela coluna (clique de novo inverte a direção).
+        self._make_treeview_sortable(self.tree_triagem, cols)
+
         # Tags for colored rows
         self.tree_triagem.tag_configure("Incluído", background="#e2f0d9")
         self.tree_triagem.tag_configure("Excluído", background="#fce4d6")
@@ -3360,7 +3401,10 @@ class SystematicReviewApp(tk.Tk):
         
         self.btn_download_all_pdfs = ttk.Button(pdf_frame, text="Baixar todos os PDFs", style="Secondary.TButton", command=self.download_all_pdfs_bg)
         self.btn_download_all_pdfs.pack(fill="x", pady=2)
-        
+
+        self.btn_stop_pdf_batch = ttk.Button(pdf_frame, text="🛑 Parar Download em Lote", style="Secondary.TButton", command=self.stop_pdf_batch_download, state="disabled")
+        self.btn_stop_pdf_batch.pack(fill="x", pady=2)
+
         self.btn_scan_pdfs = ttk.Button(pdf_frame, text="Escanear Pasta de PDFs", style="Secondary.TButton", command=self.scan_pdf_directory_t2)
         self.btn_scan_pdfs.pack(fill="x", pady=2)
 
@@ -3399,7 +3443,10 @@ class SystematicReviewApp(tk.Tk):
         self.tree_triagem_2.column("Ano", width=50, anchor="center")
         self.tree_triagem_2.column("Status PDF", width=100, anchor="center")
         self.tree_triagem_2.column("Extração", width=80, anchor="center")
-        
+
+        # Clique no cabeçalho ordena pela coluna (clique de novo inverte a direção).
+        self._make_treeview_sortable(self.tree_triagem_2, cols)
+
         self.tree_triagem_2.tag_configure("Concluída", background="#e2f0d9")
         self.tree_triagem_2.tag_configure("Pendente", background="#ffffff")
         self.tree_triagem_2.tag_configure("Baixado", background="#e2f0d9")
@@ -3861,20 +3908,37 @@ class SystematicReviewApp(tk.Tk):
                 paper['Extracao']['status_pdf'] = "Erro"
             return False
 
+    def stop_pdf_batch_download(self):
+        """Requests cancellation of the ongoing batch PDF download loop."""
+        if getattr(self, 'pdf_batch_running', False):
+            self.pdf_batch_cancel_requested = True
+            self.status_var.set("⏳ Solicitando parada do download em lote... Aguardando downloads em andamento.")
+            if hasattr(self, 'btn_stop_pdf_batch'):
+                self.btn_stop_pdf_batch.configure(state="disabled")
+
     def download_all_pdfs_bg(self):
         """Launches a background thread to download all PDFs of included papers."""
+        if getattr(self, 'pdf_batch_running', False):
+            messagebox.showinfo("Em Execução", "O download em lote de PDFs já está em andamento.")
+            return
+
         if not self.current_session.get('trabalhos'):
             messagebox.showwarning("Aviso", "Não há trabalhos na sessão.")
             return
-            
+
         download_dir = self.pdf_download_dir.get().strip()
         if not download_dir:
             messagebox.showerror("Erro", "Configure o diretório de downloads de PDFs.")
             return
-            
+
+        self.pdf_batch_running = True
+        self.pdf_batch_cancel_requested = False
+
         self.btn_download_all_pdfs.configure(state="disabled")
+        if hasattr(self, 'btn_stop_pdf_batch'):
+            self.btn_stop_pdf_batch.configure(state="normal")
         self.status_var.set("Iniciando download em lote de PDFs em segundo plano...")
-        
+
         threading.Thread(target=self.download_all_pdfs_worker, args=(download_dir,), daemon=True).start()
 
     def download_all_pdfs_worker(self, download_dir):
@@ -3882,7 +3946,7 @@ class SystematicReviewApp(tk.Tk):
         import threading
 
         included_papers = [t for t in self.current_session['trabalhos'] if t.get('Decisao') == 'Incluído']
-        
+
         # Filter papers to download
         to_download = []
         already_done = 0
@@ -3892,12 +3956,19 @@ class SystematicReviewApp(tk.Tk):
                 already_done += 1
             else:
                 to_download.append(paper)
-                
+
         total = len(to_download)
-        
+
+        def reset_batch_state():
+            self.pdf_batch_running = False
+            self.pdf_batch_cancel_requested = False
+            self.btn_download_all_pdfs.configure(state="normal")
+            if hasattr(self, 'btn_stop_pdf_batch'):
+                self.btn_stop_pdf_batch.configure(state="disabled")
+
         if total == 0:
             def finish_empty():
-                self.btn_download_all_pdfs.configure(state="normal")
+                reset_batch_state()
                 self.status_var.set("Download em lote concluído.")
                 messagebox.showinfo("Lote Concluído", f"Todos os PDFs já foram baixados!\nTotal: {already_done}")
             self.after(0, finish_empty)
@@ -3905,18 +3976,30 @@ class SystematicReviewApp(tk.Tk):
 
         downloaded = 0
         failed = 0
+        skipped = 0
         completed = 0
-        
+
         os.makedirs(download_dir, exist_ok=True)
         counter_lock = threading.Lock()
-        
+
         def download_task(paper):
-            nonlocal downloaded, failed, completed
+            nonlocal downloaded, failed, skipped, completed
+
+            # Verificado a cada tarefa (não só uma vez no início do lote) porque com
+            # 2 threads em paralelo, tarefas já enfileiradas continuam disparando
+            # depois que o usuário pediu para parar — aqui elas saem rápido sem
+            # baixar nada, em vez de completar o lote inteiro.
+            if self.pdf_batch_cancel_requested:
+                with counter_lock:
+                    completed += 1
+                    skipped += 1
+                return False
+
             p_id = paper['id']
             ext = paper.get('Extracao', {})
-            
+
             success = self.download_pdf_file(paper, download_dir)
-            
+
             with counter_lock:
                 completed += 1
                 if success:
@@ -3924,7 +4007,7 @@ class SystematicReviewApp(tk.Tk):
                 else:
                     failed += 1
                 current_completed = completed
-            
+
             def update_status():
                 try:
                     self.status_var.set(f"Baixando ({current_completed}/{total}): {paper['Título'][:30]}...")
@@ -3934,7 +4017,7 @@ class SystematicReviewApp(tk.Tk):
                 except Exception:
                     pass
             self.after(0, update_status)
-            
+
             return success
 
         # 2 parallel download threads (reduced from 8 to avoid UI freezing and GIL contention)
@@ -3942,11 +4025,21 @@ class SystematicReviewApp(tk.Tk):
             futures = [executor.submit(download_task, paper) for paper in to_download]
             for future in as_completed(futures):
                 pass
-                
+
+        was_cancelled = self.pdf_batch_cancel_requested
+
         def finish():
-            self.btn_download_all_pdfs.configure(state="normal")
+            reset_batch_state()
             self.status_var.set("Download em lote concluído.")
-            messagebox.showinfo("Lote Concluído", f"Download de PDFs finalizado!\n\nNovos baixados: {downloaded}\nFalhas/Ignorados: {failed}\nMantidos anteriormente: {already_done}")
+            if was_cancelled:
+                messagebox.showinfo(
+                    "Download Interrompido",
+                    f"Download em lote interrompido pelo usuário.\n\n"
+                    f"Baixados antes de parar: {downloaded}\nFalhas: {failed}\n"
+                    f"Ignorados (não iniciados): {skipped}\nMantidos anteriormente: {already_done}",
+                )
+            else:
+                messagebox.showinfo("Lote Concluído", f"Download de PDFs finalizado!\n\nNovos baixados: {downloaded}\nFalhas/Ignorados: {failed}\nMantidos anteriormente: {already_done}")
         self.after(0, finish)
 
     def extract_text_from_pdf_file(self, pdf_path):
@@ -4873,6 +4966,46 @@ class SystematicReviewApp(tk.Tk):
         ttk.Button(btn_frame, text="Salvar Relatório (.txt)", style="Primary.TButton", command=save_to_txt).pack(side="left", padx=5)
         ttk.Button(btn_frame, text="Fechar", style="Secondary.TButton", command=report_win.destroy).pack(side="right", padx=5)
 
+    def _make_treeview_sortable(self, tree, columns):
+        """Binds every column heading to sort the Treeview by that column on click.
+
+        Rows are moved in place (by iid), so this never disturbs the paper-lookup-by-id
+        logic used elsewhere (selection, per-row updates) — only the visual order changes.
+        """
+        for col in columns:
+            tree.heading(col, command=lambda c=col: self._sort_treeview_column(tree, c, False))
+
+    def _sort_treeview_column(self, tree, col, reverse):
+        """Sorts all rows of `tree` by `col` (numeric-aware), toggling direction on repeat clicks."""
+        items = [(tree.set(iid, col), iid) for iid in tree.get_children("")]
+
+        def sort_key(pair):
+            value = str(pair[0]).strip()
+            try:
+                return (0, float(value.replace(",", ".")))
+            except (TypeError, ValueError):
+                return (1, value.lower())
+
+        items.sort(key=sort_key, reverse=reverse)
+        for index, (_, iid) in enumerate(items):
+            tree.move(iid, "", index)
+
+        # Redraw arrow indicators: ▲/▼ on the active column, plain label on the rest,
+        # and re-bind each heading so the next click toggles direction correctly.
+        for other_col in tree["columns"]:
+            label = tree.heading(other_col, "text").rstrip(" ▲▼")
+            if other_col == col:
+                arrow = " ▼" if reverse else " ▲"
+                tree.heading(
+                    other_col, text=label + arrow,
+                    command=lambda c=other_col: self._sort_treeview_column(tree, c, not reverse)
+                )
+            else:
+                tree.heading(
+                    other_col, text=label,
+                    command=lambda c=other_col: self._sort_treeview_column(tree, c, False)
+                )
+
     def populate_treeview(self):
         """Populates the Treeview widget with the current session papers."""
         # Clear existing items
@@ -5250,6 +5383,24 @@ class SystematicReviewApp(tk.Tk):
 
     def on_app_closing(self):
         """Cleanly shuts down any running background local AI server on application exit."""
+        # Flush any pending debounced auto-save (5s delay) — sem isso, fechar o app
+        # logo após uma edição descarta a última alteração, já que o `after()`
+        # agendado nunca dispara depois que a mainloop é destruída.
+        try:
+            pending_save = False
+            if getattr(self, '_debounce_save_id', None) is not None:
+                self.after_cancel(self._debounce_save_id)
+                self._debounce_save_id = None
+                pending_save = True
+            if getattr(self, '_debounce_save_t1_id', None) is not None:
+                self.after_cancel(self._debounce_save_t1_id)
+                self._debounce_save_t1_id = None
+                pending_save = True
+            if pending_save:
+                self._save_unified_json_quietly()
+        except Exception:
+            pass
+
         try:
             if hasattr(self, 'local_server_mgr'):
                 self.local_server_mgr.stop_server()
@@ -6391,10 +6542,13 @@ class SystematicReviewApp(tk.Tk):
                     self.status_var.set(f"🤖 Triagem em Lote Gemini [{pos}/{total_to_process}]: Analisando estudo #{p_id}...")
                     try:
                         self.update_dynamic_form(p)
-                        tree_items = self.tree_triagem.get_children()
-                        if 0 <= paper_idx < len(tree_items):
-                            self.tree_triagem.selection_set(tree_items[paper_idx])
-                            self.tree_triagem.see(tree_items[paper_idx])
+                        # Seleciona pelo iid (o id real do trabalho, igual ao usado em
+                        # populate_treeview), não pela posição visual — a tabela pode
+                        # estar ordenada por qualquer coluna neste momento.
+                        row_iid = str(p_id)
+                        if self.tree_triagem.exists(row_iid):
+                            self.tree_triagem.selection_set(row_iid)
+                            self.tree_triagem.see(row_iid)
                     except Exception:
                         pass
 
